@@ -128,6 +128,23 @@ def create_security_issue(ip, lock_level, username='', password='', ua=''):
         with open(SECURITY_LOG, 'a', encoding='utf-8') as f:
             f.write(f"{ts} LOCK{lock_level} ip={ip} (Issue nicht erstellt: kein Token oder API-Fehler)\n")
 
+def load_users():
+    """Accounts aus APP_USERS (user:pass,user:pass) + optional APP_USER/APP_PASSWORD."""
+    users = {}
+    su = os.environ.get('APP_USER', '')
+    sp = os.environ.get('APP_PASSWORD', os.environ.get('APP_PASS', ''))
+    if su and sp:
+        users[su] = sp
+    for pair in os.environ.get('APP_USERS', '').split(','):
+        pair = pair.strip()
+        if not pair or ':' not in pair:
+            continue
+        u, p = pair.split(':', 1)
+        u, p = u.strip(), p.strip()
+        if u and p:
+            users[u] = p
+    return users
+
 def requires_auth(f):
     @wraps(f)
     def decorated(*args, **kwargs):
@@ -182,7 +199,7 @@ def login_post():
                         "lock_level": e['lock_level'],
                         "message": "Zugriff vorübergehend gesperrt."}), 423
 
-    ok = (user == os.environ.get('APP_USER', 'admin')) and (pw == os.environ.get('APP_PASS', 'geheim'))
+    ok = bool(pw) and load_users().get(user) == pw
     if ok:
         st[ip] = {"fails": 0, "lock_level": 0, "locked_until": 0, "last_issue": e.get('last_issue', 0)}
         save_state(st)
@@ -284,6 +301,11 @@ def build_announcements_show(terms: list, header: str, service_date: str, servic
     }
 
 # ---------- Daten-Routen ----------
+@app.route('/api/me')
+@requires_auth
+def api_me():
+    return jsonify({"user": session.get('user', '')})
+
 @app.route('/api/songs')
 @requires_auth
 def get_songs():
@@ -347,6 +369,8 @@ def save_service():
     date_str = data.get('date', datetime.now().strftime('%Y-%m-%d'))
     safe_date = date_str.replace(' ', '_')
     planned_shows = data.get('service_data', {}).get('shows', [])
+    user = session.get('user', os.environ.get('APP_USER', 'unbekannt'))
+    template = data.get('template') or data.get('service_data', {}).get('name', 'Gottesdienst')
     title_info = data.get('title', {})
     announcements = data.get('announcements', {})
 
@@ -420,7 +444,9 @@ def save_service():
 
     try:
         subprocess.run(['git', 'add', f'services/{filename}'], cwd=REPO_DIR, check=True, capture_output=True)
-        subprocess.run(['git', 'commit', '-m', f'Service {date_str}'], cwd=REPO_DIR, check=True, capture_output=True)
+        commit_msg = f"Gottesdienst gespeichert von {user}: {template} / {date_str}"
+        subprocess.run(['git', '-c', f'user.name={user}', '-c', f'user.email={user}@freeshow-planer.local',
+                        'commit', '-m', commit_msg], cwd=REPO_DIR, check=True, capture_output=True)
         subprocess.run(['git', 'push'], cwd=REPO_DIR, check=True, capture_output=True)
         return jsonify({"status": "success", "message": "Gespeichert & gepusht!"})
     except subprocess.CalledProcessError as e:
