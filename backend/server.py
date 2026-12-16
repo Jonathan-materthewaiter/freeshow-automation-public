@@ -26,7 +26,7 @@ PROJECTS_FILE = os.path.join(REPO_DIR, 'data', 'projects.json')
 SERVICES_DIR = os.path.join(REPO_DIR, 'services')
 LOGIN_STATE = os.path.join(REPO_DIR, '.login_state.json')
 SECURITY_LOG = os.path.join(REPO_DIR, 'security.log')
-GITHUB_PRIVATE_REPO = os.environ.get('GITHUB_PRIVATE_REPO', os.environ.get('GITHUB_REPO', 'Jonathan-materthewaiter/freeshow-automation'))
+GITHUB_PRIVATE_REPO = os.environ.get('GITHUB_PRIVATE_REPO', os.environ.get('GITHUB_REPO', 'DEIN-USER/dein-privates-repo'))
 GITHUB_PUBLIC_REPO = os.environ.get('GITHUB_PUBLIC_REPO', 'Jonathan-materthewaiter/freeshow-automation-public')
 NEUTRAL_LOGIN_ERROR = 'Anmeldung fehlgeschlagen. Bitte versuchen Sie es später erneut.'
 

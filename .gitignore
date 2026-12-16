@@ -6,7 +6,7 @@
 # Logs
 *.log
 logs/
-# Gemeinde-/Laufzeitdaten
+# Gemeinde-/Laufzeitdaten (NIEMALS öffentlich)
 data/
 services/
 .login_state.json

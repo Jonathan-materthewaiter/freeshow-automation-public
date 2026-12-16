@@ -20,8 +20,8 @@ pairs = []
 
 # Zwei Repo-Ziele + neutrale Fehlermeldung
 pairs.append((
-"GITHUB_REPO_DEFAULT = 'Jonathan-materthewaiter/freeshow-automation'",
-"""GITHUB_PRIVATE_REPO = os.environ.get('GITHUB_PRIVATE_REPO', os.environ.get('GITHUB_REPO', 'Jonathan-materthewaiter/freeshow-automation'))
+"GITHUB_REPO_DEFAULT = 'DEIN-USER/dein-privates-repo'",
+"""GITHUB_PRIVATE_REPO = os.environ.get('GITHUB_PRIVATE_REPO', os.environ.get('GITHUB_REPO', 'DEIN-USER/dein-privates-repo'))
 GITHUB_PUBLIC_REPO = os.environ.get('GITHUB_PUBLIC_REPO', 'Jonathan-materthewaiter/freeshow-automation-public')
 NEUTRAL_LOGIN_ERROR = 'Anmeldung fehlgeschlagen. Bitte versuchen Sie es später erneut.'"""
 ))

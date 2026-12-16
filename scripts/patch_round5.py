@@ -27,8 +27,8 @@ def run(path, items):
 S = []
 
 S.append(dict(name='repo-config', skip_if='GITHUB_PRIVATE_REPO =',
-    old=["GITHUB_REPO_DEFAULT = 'Jonathan-materthewaiter/freeshow-automation'"],
-    new="""GITHUB_PRIVATE_REPO = os.environ.get('GITHUB_PRIVATE_REPO', os.environ.get('GITHUB_REPO', 'Jonathan-materthewaiter/freeshow-automation'))
+    old=["GITHUB_REPO_DEFAULT = 'DEIN-USER/dein-privates-repo'"],
+    new="""GITHUB_PRIVATE_REPO = os.environ.get('GITHUB_PRIVATE_REPO', os.environ.get('GITHUB_REPO', 'DEIN-USER/dein-privates-repo'))
 GITHUB_PUBLIC_REPO = os.environ.get('GITHUB_PUBLIC_REPO', 'Jonathan-materthewaiter/freeshow-automation-public')
 NEUTRAL_LOGIN_ERROR = 'Anmeldung fehlgeschlagen. Bitte versuchen Sie es später erneut.'"""))
 
