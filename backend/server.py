@@ -272,8 +272,8 @@ def build_announcements_show(terms: list, header: str, service_date: str, servic
         prep = LOCATION_PREP.get(t.get("location", ""), "in")
         text_parts = [
             {"style": "font-family:'Trebuchet MS';font-size:105px;color:#FF4136;", "value": t["date"]},
-            {"style": "font-family:'Trebuchet MS';font-size:105px;", "value": f" {t['title']} "},
-            {"style": "font-family:'Trebuchet MS';font-size:105px;color:#FF4136;", "value": f"um {t['time']} "},
+            {"style": "font-family:'Trebuchet MS';font-size:105px;", "value": f" {t['title']} um"},
+            {"style": "font-family:'Trebuchet MS';font-size:105px;color:#FF4136;", "value": f" {t['time']} "},
             {"style": "font-family:'Trebuchet MS';font-size:105px;", "value": f"{prep} "},
             {"style": "font-family:'Trebuchet MS';font-size:105px;color:#0074D9;", "value": t["location"]}
         ]
