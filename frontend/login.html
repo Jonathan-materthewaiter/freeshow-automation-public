@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Anmeldung – FreeShow Planer</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 min-h-screen flex items-center justify-center p-4">
+<div class="w-full max-w-md">
+  <div class="bg-white rounded-2xl shadow-xl border border-slate-200 p-8">
+    <div class="text-center mb-6">
+      <div class="text-5xl mb-2">⛪</div>
+      <h1 class="text-2xl font-bold text-slate-800">FreeShow Planer</h1>
+      <p class="text-sm text-slate-500">Bitte melde dich an</p>
+    </div>
+    <div id="lockBox" class="hidden mb-4 p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-sm text-center"></div>
+    <div id="errBox" class="hidden mb-4 p-3 rounded-lg bg-red-50 border border-red-300 text-red-700 text-sm text-center"></div>
+    <form id="loginForm" class="space-y-4">
+      <div>
+        <label class="block text-sm font-semibold text-slate-600 mb-1">Benutzer</label>
+        <input id="user" autocomplete="username" class="w-full border rounded-lg p-2.5 focus:ring-2 focus:ring-indigo-500 outline-none" required>
+      </div>
+      <div>
+        <label class="block text-sm font-semibold text-slate-600 mb-1">Passwort</label>
+        <div class="relative">
+          <input id="pass" type="password" autocomplete="current-password" class="w-full border rounded-lg p-2.5 pr-10 focus:ring-2 focus:ring-indigo-500 outline-none" required>
+          <button type="button" onclick="togglePw()" class="absolute right-2 top-2.5 text-slate-400 text-sm">👁</button>
+        </div>
+      </div>
+      <button id="submitBtn" type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-lg transition disabled:opacity-50">🔐 Anmelden</button>
+    </form>
+  </div>
+  <p class="text-center text-xs text-slate-400 mt-4">Gesicherter Zugang zum Gottesdienst-Planer</p>
+</div>
+<script>
+let retryUntil = 0, timer = null;
+function togglePw(){ const p=document.getElementById('pass'); p.type = p.type==='password' ? 'text' : 'password'; }
+function showErr(m){ const e=document.getElementById('errBox'); e.innerText=m; e.classList.remove('hidden'); }
+function hideErr(){ document.getElementById('errBox').classList.add('hidden'); }
+function startCountdown(seconds, level){
+  retryUntil = Date.now() + seconds*1000;
+  const box=document.getElementById('lockBox'), btn=document.getElementById('submitBtn');
+  box.classList.remove('hidden'); btn.disabled=true;
+  if(timer) clearInterval(timer);
+  timer=setInterval(()=>{
+    const left=Math.max(0, Math.round((retryUntil-Date.now())/1000));
+    const m=Math.floor(left/60), s=String(left%60).padStart(2,'0');
+    box.innerText = (level>=2 ? '🚨 Sicherheits-Sperre (Stufe 2): ' : '⏳ Temporäre Sperre: ') + `Neuer Versuch in ${m}:${s} Min.`;
+    if(left<=0){ clearInterval(timer); box.classList.add('hidden'); btn.disabled=false; }
+  },250);
+}
+document.getElementById('loginForm').addEventListener('submit', async (ev)=>{
+  ev.preventDefault(); hideErr();
+  const btn=document.getElementById('submitBtn'); btn.disabled=true; btn.innerText='⏳ Prüfe ...';
+  try{
+    const res=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({user:document.getElementById('user').value, pass:document.getElementById('pass').value})});
+    const r=await res.json();
+    if(r.status==='success'){ window.location.href='/'; return; }
+    if(r.status==='locked'){ startCountdown(r.retry_after, r.lock_level); showErr(r.message||'Zugriff gesperrt.'); }
+    else{
+      showErr(`${r.message||'Falsche Zugangsdaten.'}${r.remaining!=null?` (Noch ${r.remaining} Versuche)`:''}`);
+    }
+  }catch(e){ showErr('Server nicht erreichbar.'); }
+  finally{ if(Date.now()>=retryUntil){ btn.disabled=false; } btn.innerText='🔐 Anmelden'; }
+});
+(async()=>{ try{ const res=await fetch('/login/status'); const r=await res.json(); if(r.locked) startCountdown(r.retry_after, r.lock_level); }catch(e){} })();
+</script>
+</body>
+</html>

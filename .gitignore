@@ -1,0 +1,16 @@
+# Secrets & Tokens
+.env
+.env.*
+*.pem
+*.key
+# Logs
+*.log
+logs/
+# Gemeinde-/Laufzeitdaten
+data/
+services/
+.login_state.json
+# Python
+venv/
+__pycache__/
+*.pyc

@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FreeShow Planer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/js/tom-select.complete.min.js"></script>
+</head>
+<body class="bg-slate-50 min-h-screen p-4 md:p-8">
+<header class="max-w-3xl mx-auto mb-2 flex items-center justify-between">
+    <span class="font-bold text-slate-600 text-sm">⛪ FreeShow Planer</span>
+    <div class="flex gap-2">
+        <button id="helpBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold py-2 px-4 rounded-lg shadow">❓ Hilfe</button>
+        <button id="logoutBtn" class="bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm font-bold py-2 px-4 rounded-lg shadow">🚪 Abmelden</button>
+    </div>
+</header>
+<div class="max-w-3xl mx-auto space-y-6">
+
+    <!-- 1) Grunddaten -->
+    <div class="bg-white rounded-xl shadow-lg border border-slate-200 p-6">
+        <h1 class="text-2xl font-bold text-indigo-700 mb-6">⛪ Gottesdienst-Planer</h1>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+            <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-1">Datum</label>
+                <input type="date" id="serviceDate" class="w-full border rounded-lg p-2">
+            </div>
+            <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-1">Vorlage</label>
+                <select id="templateSelect" class="w-full border rounded-lg p-2 bg-slate-50">
+                    <option value="">-- Vorlage wählen --</option>
+                </select>
+            </div>
+        </div>
+        <div id="churchYearInfo" class="hidden p-3 bg-indigo-50 border border-indigo-200 rounded-lg text-sm text-indigo-800"></div>
+    </div>
+
+    <!-- 2) Titelfolie -->
+    <div class="bg-white rounded-xl shadow-lg border border-slate-200 p-6">
+        <h2 class="text-lg font-bold text-slate-700 mb-3">🎬 Titelfolie</h2>
+        <div class="flex gap-4 mb-4">
+            <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="titleMode" value="none" class="w-4 h-4 accent-indigo-600"><span class="text-sm">Keine</span></label>
+            <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="titleMode" value="auto" class="w-4 h-4 accent-indigo-600" checked><span class="text-sm">Automatisch</span></label>
+            <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="titleMode" value="manual" class="w-4 h-4 accent-indigo-600"><span class="text-sm">Manuell</span></label>
+        </div>
+        <div id="titleFields" class="space-y-3">
+            <div>
+                <label class="block text-sm font-semibold text-slate-600 mb-1">Haupttitel</label>
+                <input type="text" id="titleMain" class="w-full border rounded-lg p-2" placeholder="z.B. 2. Advent">
+            </div>
+            <div>
+                <label class="block text-sm font-semibold text-slate-600 mb-1">Untertitel</label>
+                <input type="text" id="titleSub" class="w-full border rounded-lg p-2" placeholder="z.B. 06.12.2026 Gottesdienst im Martin-Luther Haus">
+            </div>
+        </div>
+    </div>
+
+    <!-- 3) Abkündigungen -->
+    <div class="bg-white rounded-xl shadow-lg border border-slate-200 p-6">
+        <h2 class="text-lg font-bold text-slate-700 mb-3">📢 Abkündigungen</h2>
+        <div class="flex gap-4 mb-4">
+            <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="abkMode" value="none" class="w-4 h-4 accent-indigo-600"><span class="text-sm">Keine</span></label>
+            <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="abkMode" value="auto" class="w-4 h-4 accent-indigo-600" checked><span class="text-sm">Automatisch</span></label>
+            <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="abkMode" value="manual" class="w-4 h-4 accent-indigo-600"><span class="text-sm">Manuell</span></label>
+        </div>
+        <div id="abkFields" class="space-y-3">
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-sm font-semibold text-slate-600 mb-1">Standard-Uhrzeit</label>
+                    <input type="time" id="abkDefaultTime" value="10:00" class="w-full border rounded-lg p-2">
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-600 mb-1">Standard-Ort</label>
+                    <select id="abkDefaultLocation" class="w-full border rounded-lg p-2"></select>
+                </div>
+            </div>
+            <div id="abkTerms" class="space-y-2"></div>
+            <button type="button" onclick="addAbkTerm()" class="text-sm text-indigo-600 font-semibold hover:underline">+ weiteren Termin hinzufügen</button>
+        </div>
+    </div>
+
+    <!-- 4) Ablauf & Lieder -->
+    <div class="bg-white rounded-xl shadow-lg border border-slate-200 p-6">
+        <h2 class="text-lg font-bold text-slate-700 mb-3">🎵 Ablauf & Lieder</h2>
+        <div id="serviceBuilder" class="space-y-3">
+            <p class="text-slate-400 text-center py-8">Wähle eine Vorlage.</p>
+        </div>
+    </div>
+
+    <!-- 5) Speichern – ganz unten -->
+    <div class="bg-white rounded-xl shadow-lg border border-slate-200 p-6">
+        <button onclick="saveService()" id="saveBtn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-lg transition disabled:opacity-50" disabled>
+            💾 Speichern & zu GitHub senden
+        </button>
+        <div id="statusMsg" class="mt-4 text-center font-medium text-sm hidden p-3 rounded-lg"></div>
+    </div>
+
+</div>
+
+<script>
+    const LOCATIONS = ["Martin-Luther Haus", "Neuhof", "Netze", "Graste", "Kloster-Kirche", "Mathegottesdienst"];
+    const LOCATION_PREP = {
+        "Martin-Luther Haus": "im",
+        "Mathegottesdienst": "im",
+        "Kloster-Kirche": "in der",
+        "Neuhof": "in",
+        "Netze": "in",
+        "Graste": "in"
+    };
+    let songs = [], templates = {}, currentStructure = [], tomSelects = [], tomByPid = {};
+    let abkTermCounter = 0, churchYearData = null, currentTemplateId = null;
+
+    // Orts-Dropdowns befüllen
+    function locationOptions(selected) {
+        return LOCATIONS.map(l => `<option value="${l}"${l === selected ? ' selected' : ''}>${l}</option>`).join('');
+    }
+    document.getElementById('abkDefaultLocation').innerHTML = locationOptions(LOCATIONS[0]);
+
+    document.getElementById('serviceDate').valueAsDate = new Date();
+    (async () => { await loadData(); await onDateChange(); })();
+
+    function getRadio(name) { return document.querySelector(`input[name="${name}"]:checked`).value; }
+    function getPreposition(loc) { return LOCATION_PREP[loc] || "in"; }
+    function buildSubtitle(dFmt, loc) {
+        if (loc === "Mathegottesdienst") return `${dFmt} Mathegottesdienst`;
+        return `${dFmt} Gottesdienst ${getPreposition(loc)} ${loc}`;
+    }
+
+    // Modus-Wechsel: Felder ein-/ausblenden + Ablauf neu bauen (Intro/Abk-Platzhalter)
+    document.querySelectorAll('input[name="titleMode"]').forEach(r => r.addEventListener('change', e => {
+        const mode = e.target.value;
+        document.getElementById('titleFields').classList.toggle('hidden', mode === 'none');
+        if (mode === 'manual') { document.getElementById('titleMain').value = ''; document.getElementById('titleSub').value = ''; }
+        else if (mode === 'auto' && churchYearData) fillTitleAuto();
+        refreshBuilder();
+    }));
+    document.querySelectorAll('input[name="abkMode"]').forEach(r => r.addEventListener('change', e => {
+        const mode = e.target.value;
+        document.getElementById('abkFields').classList.toggle('hidden', mode === 'none');
+        if (mode === 'manual') { document.getElementById('abkTerms').innerHTML = ''; abkTermCounter = 0; }
+        else if (mode === 'auto' && churchYearData) fillAbkAuto();
+        refreshBuilder();
+    }));
+
+    document.getElementById('serviceDate').addEventListener('change', onDateChange);
+
+    async function onDateChange() {
+        const d = document.getElementById('serviceDate').value;
+        if (!d) return;
+        try {
+            const res = await fetch(`/api/church-year?date=${d}`);
+            churchYearData = await res.json();
+            document.getElementById('churchYearInfo').classList.remove('hidden');
+            document.getElementById('churchYearInfo').innerHTML =
+                `📅 <b>${churchYearData.title_name}</b> (${churchYearData.title_date}) &nbsp;|&nbsp; Nächster Sonntag: <b>${churchYearData.next_sunday_name}</b> (${churchYearData.next_sunday})`;
+            if (getRadio('titleMode') === 'auto') fillTitleAuto();
+            if (getRadio('abkMode') === 'auto') fillAbkAuto();
+        } catch (e) { console.error(e); }
+    }
+
+    function fillTitleAuto() {
+        if (!churchYearData) return;
+        const loc = document.getElementById('abkDefaultLocation').value;
+        const dFmt = churchYearData.title_date.split('-').reverse().join('.');
+        document.getElementById('titleMain').value = churchYearData.title_name;
+        document.getElementById('titleSub').value = buildSubtitle(dFmt, loc);
+    }
+
+    function fillAbkAuto() {
+        if (!churchYearData) return;
+        document.getElementById('abkTerms').innerHTML = '';
+        abkTermCounter = 0;
+        addAbkTerm(churchYearData.next_sunday, churchYearData.next_sunday_name);
+    }
+
+    async function loadData() {
+        try {
+            const [sRes, tRes] = await Promise.all([fetch('/api/songs'), fetch('/api/templates')]);
+            songs = await sRes.json();
+            templates = await tRes.json();
+            const sel = document.getElementById('templateSelect');
+            sel.innerHTML = '<option value="">-- Vorlage wählen --</option>';
+            for (const [id, t] of Object.entries(templates)) sel.innerHTML += `<option value="${id}">${t.name}</option>`;
+        } catch (e) { alert("Fehler beim Laden."); }
+    }
+
+    document.getElementById('templateSelect').addEventListener('change', (e) => {
+        currentTemplateId = e.target.value || null;
+        if (!currentTemplateId) {
+            document.getElementById('serviceBuilder').innerHTML = '<p class="text-slate-400 text-center py-8">Wähle eine Vorlage.</p>';
+            document.getElementById('saveBtn').disabled = true;
+            return;
+        }
+        buildService((templates[currentTemplateId] && templates[currentTemplateId].shows) || []);
+        document.getElementById('saveBtn').disabled = currentStructure.length === 0;
+    });
+
+    // Auswahl merken/wiederherstellen (damit Modus-Wechsel nichts löscht)
+    function getSelections() {
+        const sel = {};
+        document.querySelectorAll('.song-select').forEach(el => { if (el.value) sel[el.id] = el.value; });
+        return sel;
+    }
+    function restoreSelections(sel) {
+        for (const [pid, val] of Object.entries(sel)) {
+            const ts = tomByPid[pid];
+            if (ts) ts.setValue(val);
+            else { const el = document.getElementById(pid); if (el) el.value = val; }
+        }
+    }
+    function refreshBuilder() {
+        if (!currentTemplateId) return;
+        const sel = getSelections();
+        buildService((templates[currentTemplateId] && templates[currentTemplateId].shows) || []);
+        restoreSelections(sel);
+    }
+
+    function buildService(shows) {
+        const container = document.getElementById('serviceBuilder');
+        container.innerHTML = '';
+        currentStructure = [];
+        tomSelects.forEach(ts => ts.destroy());
+        tomSelects = []; tomByPid = {};
+
+        if (!shows || shows.length === 0) {
+            container.innerHTML = '<p class="text-red-500 text-center py-8">⚠️ Diese Vorlage hat keinen Ablauf. Bitte auf dem Server scripts/fix_templates.py ausführen.</p>';
+            currentStructure = [];
+            return;
+        }
+        const titleMode = getRadio('titleMode');
+        const abkMode = getRadio('abkMode');
+        let curSection = '';
+
+        shows.forEach((item) => {
+            if (item.type === 'section') {
+                curSection = (item.name || '').toLowerCase();
+                container.innerHTML += `<div class="flex items-center mt-4 mb-2"><div class="h-3 w-3 rounded-full mr-2" style="background:${item.color||'#64748b'}"></div><h3 class="font-bold text-slate-700 text-sm">${item.name||'Unbenannt'}</h3></div>`;
+                currentStructure.push({ type: 'section', index: item.index, name: item.name, color: item.color, notes: item.notes || '' });
+                return;
+            }
+            if (item.type === 'show_placeholder') {
+                const isIntro = curSection.includes('intro');
+                const isAbk = curSection.includes('abkündigung');
+                // Doppelbelegung verhindern: ausblenden, wenn App-Folie aktiv
+                if (isIntro && titleMode !== 'none') return;
+                if (isAbk && abkMode !== 'none') return;
+
+                let opts = '<option value="">-- Lied auswählen --</option>';
+                songs.forEach(s => { opts += `<option value="${s.id}">${s.title}</option>`; });
+                const pid = `ph_${item.index}`;
+                container.innerHTML += `<div class="bg-slate-50 p-3 rounded border mb-2"><label class="block text-xs font-semibold text-slate-500 mb-1">${item.name||'Lied'}</label><select id="${pid}" class="song-select w-full border rounded p-2 bg-white text-sm" data-index="${item.index}">${opts}</select></div>`;
+                currentStructure.push({ type: 'placeholder', index: item.index, pid });
+                return;
+            }
+            currentStructure.push({...item});
+        });
+
+        document.querySelectorAll('.song-select').forEach(el => {
+            const ts = new TomSelect(el, { placeholder: 'Tippe um zu suchen...', create: false, searchField: ['text'], maxOptions: 50 });
+            tomSelects.push(ts);
+            tomByPid[el.id] = ts;
+        });
+    }
+
+    function addAbkTerm(dateVal, titleVal) {
+        abkTermCounter++;
+        const id = abkTermCounter;
+        const d = dateVal || '';
+        const t = titleVal || '';
+        const time = document.getElementById('abkDefaultTime').value || '10:00';
+        const loc = document.getElementById('abkDefaultLocation').value;
+        const div = document.createElement('div');
+        div.className = 'bg-slate-50 border rounded-lg p-3';
+        div.id = `abkTerm_${id}`;
+        div.innerHTML = `
+            <div class="grid grid-cols-12 gap-2 items-center">
+                <input type="date" class="col-span-3 border rounded p-1.5 text-sm abk-date" value="${d}">
+                <input type="text" class="col-span-4 border rounded p-1.5 text-sm abk-title" value="${t}" placeholder="Titel">
+                <input type="time" class="col-span-2 border rounded p-1.5 text-sm abk-time" value="${time}">
+                <select class="col-span-2 border rounded p-1.5 text-sm abk-loc">${locationOptions(loc)}</select>
+                <button type="button" onclick="document.getElementById('abkTerm_${id}').remove()" class="col-span-1 text-red-500 font-bold">×</button>
+            </div>`;
+        document.getElementById('abkTerms').appendChild(div);
+    }
+
+    function collectAbkTerms() {
+        const terms = [];
+        document.querySelectorAll('#abkTerms > div').forEach(row => {
+            const d = row.querySelector('.abk-date').value;
+            if (!d) return;
+            const [, m, day] = d.split('-');
+            terms.push({
+                date: `${day}.${m}`,
+                title: row.querySelector('.abk-title').value || 'Gottesdienst',
+                time: row.querySelector('.abk-time').value || '10:00',
+                location: row.querySelector('.abk-loc').value
+            });
+        });
+        return terms;
+    }
+
+    async function saveService() {
+        const btn = document.getElementById('saveBtn');
+        const status = document.getElementById('statusMsg');
+        btn.disabled = true; btn.innerText = '⏳ Speichere...';
+        status.className = 'mt-4 text-center font-medium text-sm bg-blue-100 text-blue-800 p-3 rounded-lg';
+        status.innerText = 'Verarbeite...'; status.classList.remove('hidden');
+
+        const finalShows = [];
+        currentStructure.forEach(item => {
+            if (item.type === 'placeholder') {
+                const sel = document.getElementById(item.pid);
+                if (sel && sel.value) finalShows.push({ id: sel.value, type: "show", index: item.index });
+                else finalShows.push({ id: "show_placeholder", name: "—", type: "show_placeholder", index: item.index });
+            } else {
+                finalShows.push(item);
+            }
+        });
+        finalShows.sort((a, b) => (a.index || 0) - (b.index || 0));
+
+        const payload = {
+            date: document.getElementById('serviceDate').value,
+            title: {
+                mode: getRadio('titleMode'),
+                title: document.getElementById('titleMain').value,
+                subtitle: document.getElementById('titleSub').value
+            },
+            announcements: {
+                mode: getRadio('abkMode'),
+                terms: collectAbkTerms()
+            },
+            service_data: {
+                name: `Gottesdienst ${document.getElementById('serviceDate').value}`,
+                parent: "/",
+                shows: finalShows,
+                created: Date.now(), modified: Date.now()
+            }
+        };
+
+        try {
+            const res = await fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const result = await res.json();
+            if (result.status === 'success') {
+                status.className = 'mt-4 text-center font-medium text-sm bg-green-100 text-green-800 p-3 rounded-lg';
+                status.innerText = '✅ Erfolgreich zu GitHub gepusht!';
+            } else { throw new Error(result.message); }
+        } catch (e) {
+            status.className = 'mt-4 text-center font-medium text-sm bg-red-100 text-red-800 p-3 rounded-lg';
+            status.innerText = '❌ Fehler: ' + e.message;
+        } finally {
+            btn.disabled = false; btn.innerText = '💾 Speichern & zu GitHub senden';
+        }
+    }
+</script>
+<div id="helpModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50">
+  <div class="bg-white rounded-xl shadow-2xl p-6 w-full max-w-lg mx-4">
+    <h2 class="text-lg font-bold text-slate-700 mb-2">❓ Hilfe & Feedback</h2>
+    <p class="text-sm text-slate-500 mb-3">Beschreibe dein Problem kurz – es wird automatisch ein Ticket auf GitHub erstellt.</p>
+    <textarea id="helpText" rows="5" class="w-full border rounded-lg p-2 text-sm" placeholder="z.B. Beim Speichern erscheint Fehler XY ..."></textarea>
+    <div id="helpContext" class="mt-2 text-xs text-slate-400"></div>
+    <div id="helpStatus" class="mt-3 text-sm font-medium hidden p-2 rounded-lg"></div>
+    <div class="flex justify-end gap-2 mt-4">
+      <button onclick="closeHelp()" class="text-sm text-slate-600 px-3 py-2 rounded-lg hover:bg-slate-100">Abbrechen</button>
+      <button onclick="submitHelp()" class="text-sm bg-indigo-600 text-white font-bold px-4 py-2 rounded-lg hover:bg-indigo-700">Ticket erstellen</button>
+    </div>
+  </div>
+</div>
+<script>
+  const helpModal = document.getElementById('helpModal');
+  document.getElementById('logoutBtn').addEventListener('click', () => {
+    sessionStorage.clear();
+    localStorage.clear();
+    window.location.href = '/logout';
+  });
+  document.getElementById('helpBtn').addEventListener('click', () => {
+    helpModal.classList.remove('hidden'); helpModal.classList.add('flex');
+    const sel = document.getElementById('templateSelect');
+    const tpl = (sel && sel.selectedIndex > 0) ? sel.options[sel.selectedIndex].text : 'keine';
+    document.getElementById('helpContext').innerText =
+      'Auto-Info: Vorlage: ' + tpl + ' | Datum: ' + document.getElementById('serviceDate').value + ' | ' + navigator.userAgent;
+  });
+  function closeHelp(){ helpModal.classList.add('hidden'); helpModal.classList.remove('flex'); }
+  async function submitHelp(){
+    const st = document.getElementById('helpStatus');
+    const text = document.getElementById('helpText').value.trim();
+    if(!text){ st.className='mt-3 text-sm font-medium p-2 rounded-lg bg-red-100 text-red-800'; st.innerText='Bitte beschreibe dein Problem.'; st.classList.remove('hidden'); return; }
+    st.className='mt-3 text-sm font-medium p-2 rounded-lg bg-blue-100 text-blue-800'; st.innerText='Sende ...'; st.classList.remove('hidden');
+    const sel = document.getElementById('templateSelect');
+    const tpl = (sel && sel.selectedIndex > 0) ? sel.options[sel.selectedIndex].text : 'keine';
+    try{
+      const res = await fetch('/api/help', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({description:text, context:{template:tpl, date:document.getElementById('serviceDate').value, ua:navigator.userAgent}})});
+      const r = await res.json();
+      if(r.status==='created'){ st.className='mt-3 text-sm font-medium p-2 rounded-lg bg-green-100 text-green-800'; st.innerText='✅ Ticket erstellt!'; setTimeout(closeHelp, 1200); }
+      else if(r.status==='fallback'){ window.open(r.url,'_blank'); st.innerText='↗ GitHub öffnet sich im neuen Tab.'; setTimeout(closeHelp, 1000); }
+      else { throw new Error(r.message || 'Unbekannter Fehler'); }
+    }catch(e){ st.className='mt-3 text-sm font-medium p-2 rounded-lg bg-red-100 text-red-800'; st.innerText='❌ ' + e.message; }
+  }
+</script>
+</body>
+</html>
