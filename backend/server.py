@@ -321,12 +321,12 @@ def get_templates():
         templates = json.load(f).get('projectTemplates', {})
     film_shows = [
         {"type": "title", "name": "Titelfolie"},
-        {"type": "show_placeholder", "name": "Lied 1"},
-        {"type": "show_placeholder", "name": "Lied 2"},
+        {"type": "show_placeholder", "name": "Lied 1", "color": "#0074D9"},
+        {"type": "show_placeholder", "name": "Lied 2", "color": "#0074D9"},
         {"type": "section", "name": "Predigt"},
-        {"type": "show_placeholder", "name": "Lied 3"},
+        {"type": "show_placeholder", "name": "Lied 3", "color": "#0074D9"},
         {"type": "announcements", "name": "Abkündigungen"},
-        {"type": "show_placeholder", "name": "Lied 4"},
+        {"type": "show_placeholder", "name": "Lied 4", "color": "#0074D9"},
     ]
     film_id = next((tid for tid, tpl in templates.items()
                     if tpl.get('name') == 'Filmgottesdienst'), 'filmgottesdienst')
