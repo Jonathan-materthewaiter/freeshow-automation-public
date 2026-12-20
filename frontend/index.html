@@ -111,6 +111,10 @@
     };
     let songs = [], templates = {}, currentStructure = [], tomSelects = [], tomByPid = {};
     let abkTermCounter = 0, churchYearData = null, currentTemplateId = null;
+    let betaMode = false;
+    function saveButtonLabel() {
+        return betaMode ? '💾 Testprojekt speichern' : '💾 Speichern & zu GitHub senden';
+    }
 
     // Orts-Dropdowns befüllen
     function locationOptions(selected) {
@@ -120,7 +124,15 @@
 
     document.getElementById('serviceDate').valueAsDate = new Date();
     (async () => { await loadData(); await onDateChange(); })();
-    (async () => { try { const r = await fetch('/api/me'); const j = await r.json(); if (j.user) document.getElementById('whoAmI').innerText = 'Angemeldet als: ' + j.user; } catch (e) {} })();
+    (async () => {
+        try {
+            const r = await fetch('/api/me');
+            const j = await r.json();
+            betaMode = j.beta === true;
+            if (j.user) document.getElementById('whoAmI').innerText = (betaMode ? 'Beta · ' : '') + 'Angemeldet als: ' + j.user;
+            document.getElementById('saveBtn').innerText = saveButtonLabel();
+        } catch (e) {}
+    })();
 
     function getRadio(name) { return document.querySelector(`input[name="${name}"]:checked`).value; }
     function getPreposition(loc) { return LOCATION_PREP[loc] || "in"; }
@@ -235,6 +247,13 @@
         let curSection = '';
 
         shows.forEach((item) => {
+            if (item.type === 'title' || item.type === 'announcements') {
+                const mode = item.type === 'title' ? titleMode : abkMode;
+                const label = item.type === 'title' ? 'Titelfolie' : 'Abkündigungen';
+                container.innerHTML += `<div class="bg-slate-50 p-3 rounded border mb-2 text-sm text-slate-700">${label}${mode === 'none' ? ' (deaktiviert)' : ''}</div>`;
+                currentStructure.push({...item});
+                return;
+            }
             if (item.type === 'section') {
                 curSection = (item.name || '').toLowerCase();
                 container.innerHTML += `<div class="flex items-center mt-4 mb-2"><div class="h-3 w-3 rounded-full mr-2" style="background:${item.color||'#64748b'}"></div><h3 class="font-bold text-slate-700 text-sm">${item.name||'Unbenannt'}</h3></div>`;
@@ -350,13 +369,13 @@
             const result = await res.json();
             if (result.status === 'success') {
                 status.className = 'mt-4 text-center font-medium text-sm bg-green-100 text-green-800 p-3 rounded-lg';
-                status.innerText = '✅ Erfolgreich zu GitHub gepusht!';
+                status.innerText = '✅ ' + result.message;
             } else { throw new Error(result.message); }
         } catch (e) {
             status.className = 'mt-4 text-center font-medium text-sm bg-red-100 text-red-800 p-3 rounded-lg';
             status.innerText = '❌ Fehler: ' + e.message;
         } finally {
-            btn.disabled = false; btn.innerText = '💾 Speichern & zu GitHub senden';
+            btn.disabled = false; btn.innerText = saveButtonLabel();
         }
     }
 </script>
