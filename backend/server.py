@@ -320,12 +320,12 @@ def get_templates():
     with open(PROJECTS_FILE, 'r', encoding='utf-8') as f:
         templates = json.load(f).get('projectTemplates', {})
     film_shows = [
-        {"type": "title", "name": "Titelfolie"},
+        {"type": "title", "name": "Titelfolie", "color": "#FF4136"},
         {"type": "show_placeholder", "name": "Lied 1", "color": "#0074D9"},
         {"type": "show_placeholder", "name": "Lied 2", "color": "#0074D9"},
-        {"type": "section", "name": "Predigt"},
+        {"type": "section", "name": "Predigt", "color": "#85144b"},
         {"type": "show_placeholder", "name": "Lied 3", "color": "#0074D9"},
-        {"type": "announcements", "name": "Abkündigungen"},
+        {"type": "announcements", "name": "Abkündigungen", "color": "#2ECC40"},
         {"type": "show_placeholder", "name": "Lied 4", "color": "#0074D9"},
     ]
     film_id = next((tid for tid, tpl in templates.items()
@@ -422,6 +422,8 @@ def save_service():
             if title_id and not title_placed:
                 final_shows_array.append({"id": title_id, "type": "show"})
                 title_placed = True
+            elif title_info.get('mode') == 'none':
+                final_shows_array.append({"id": "show_placeholder", "name": "—", "type": "show_placeholder"})
             continue
         if item.get('type') == 'announcements':
             if abk_id and not abk_placed:
