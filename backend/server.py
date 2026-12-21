@@ -610,6 +610,19 @@ def save_service():
         "files": []
     }
 
+    # Opt-in research path, deliberately limited to local/Beta operation.
+    if 'export_event' in data:
+        if not BETA_MODE or os.environ.get('FREESHOW_VERSIONED_EXPORTS') != '1':
+            return jsonify({'status': 'error', 'message': 'Versionierter Export ist nur im Forschungsmodus verfügbar.'}), 400
+        from backend.export_history import publish
+        try:
+            if data['export_event'].get('date') != date_str:
+                raise ValueError('Event-Datum passt nicht zum Gottesdienst')
+            revision, _ = publish(SERVICES_DIR + '/versioned-beta', 'beta', data['export_event'], project_data, data.get('approved') is True)
+            return jsonify({'status': 'success', 'message': 'Testversion gespeichert.', 'revision': revision})
+        except (ValueError, AttributeError) as exc:
+            return jsonify({'status': 'error', 'message': str(exc)}), 400
+
     json_bytes = json.dumps(project_data, indent=2, ensure_ascii=False).encode('utf-8')
     zip_buffer = io.BytesIO()
     with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zf:
