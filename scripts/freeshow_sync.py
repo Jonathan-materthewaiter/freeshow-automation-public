@@ -37,7 +37,7 @@ def read_project(path):
     return json.loads(Path(path).read_bytes())
 
 
-def refresh_cache(source, cache, environment):
+def refresh_cache(source, cache, environment, locations=None, progress=None):
     """Fetch only; never commit/push. Snapshot all current revisions before publishing manifest."""
     cache.mkdir(mode=0o700,parents=True,exist_ok=True)
     if 'local_fixture' in source:
@@ -58,7 +58,14 @@ def refresh_cache(source, cache, environment):
     manifest = json.loads(read('manifest.json'))
     if manifest['environment'] != environment or manifest['schema']!=1:
         raise ValueError('Falsche Umgebung oder Manifestversion')
-    for event in manifest['events'].values():
+    if locations is not None:
+        selected = {location.casefold() for location in locations}
+        manifest['events'] = {key: event for key, event in manifest['events'].items()
+                              if event['location'].casefold() in selected}
+    total = len(manifest['events'])
+    for number, event in enumerate(manifest['events'].values(), 1):
+        if progress:
+            progress(number, total)
         version = next(item for item in event['versions'] if item['revision']==event['latest'])
         if not version['file'].startswith('versions/') or not version['file'].endswith('.project'):
             raise ValueError('Ungültiger Versionspfad')
@@ -70,8 +77,23 @@ def refresh_cache(source, cache, environment):
         if target.exists() and digest(target.read_bytes())==version['sha256']:
             continue
         atomic_write(target,content)
+    if locations is not None and (cache/'manifest.json').exists():
+        previous = json.loads((cache/'manifest.json').read_text())
+        if previous.get('environment') != environment or previous.get('schema') != 1:
+            raise ValueError('Falscher Cache')
+        retained = {key: event for key, event in previous['events'].items()
+                    if event['location'].casefold() not in selected}
+        manifest['events'] = {**retained, **manifest['events']}
     atomic_write(cache/'manifest.json',canonical(manifest))
     return manifest
+
+
+def cached_project(cache, event):
+    version = next(item for item in event['versions'] if item['revision'] == event['latest'])
+    path = safe_path(cache, version['file'])
+    if digest(path.read_bytes()) != version['sha256']:
+        raise ValueError('Export-Prüfsumme stimmt nicht')
+    return read_project(path)
 
 
 def choose_event(manifest, location=None, event_id=None, day=None, at=None, now=None):
@@ -163,6 +185,14 @@ def show_matches(actual, intended):
     return normalized(actual) == normalized(intended)
 
 
+def require_clear_outputs(api):
+    state = api.call('get_cleared')
+    if not isinstance(state, dict) or not all(state.get(key) is True for key in ('all', 'background', 'slide', 'overlays', 'audio', 'slideTimers')):
+        raise ValueError('FreeShow-Ausgabe ist aktiv oder nicht eindeutig prüfbar. Bitte vor dem Gottesdienst öffnen.')
+    if api.call('get_output') or any(api.call('get_output', id=output) for output in api.output_ids):
+        raise ValueError('FreeShow-Ausgabe ist aktiv. Bitte vor dem Gottesdienst öffnen.')
+
+
 def sync_project(api, payload, environment, select=False):
     if payload.get('files'):
         raise ValueError('Medien-ZIP benötigt den nativen Importpfad; API-Prototyp bricht sicher ab.')
@@ -184,19 +214,22 @@ def sync_project(api, payload, environment, select=False):
             if not show_matches(actual,show):
                 raise ValueError('Vorhandene erzeugte Show weicht ab; keine Überschreibung')
     if existing is None or select or any(show_id not in show_index for show_id in generated):
-        if api.call('get_output') or any(api.call('get_output', id=output) for output in api.output_ids):
-            raise ValueError('FreeShow-Ausgabe ist aktiv. Synchronisation nur vor dem Gottesdienst starten.')
+        require_clear_outputs(api)
     for show_id,show in generated.items():
         if show_id in show_index:continue
+        require_clear_outputs(api)
         api.call('set_show',id=show_id,value=json.dumps(show,ensure_ascii=False))
         api.wait('get_show',lambda data:show_matches(data,show),id=show_id)
     if existing is None:
+        require_clear_outputs(api)
         api.call('create_project',id=project_id,name=payload['project']['name'])
         api.wait('get_project',lambda data:isinstance(data,dict) and isinstance(data.get('shows'),list),id=project_id)
         for item in items:
+            require_clear_outputs(api)
             api.call('add_to_project',projectId=project_id,id=item['id'],data={key:value for key,value in item.items() if key!='id'})
         api.wait('get_project',matches,id=project_id)
     if select:
+        require_clear_outputs(api)
         api.call('id_select_project',id=project_id)
     return project_id,existing is not None
 
@@ -253,10 +286,7 @@ def main():
             if not selected.isdigit() or not 1<=int(selected)<=len(choices):raise ValueError('Ungültige Terminauswahl')
             args.event_id=choices[int(selected)-1]['id']
         event=choose_event(manifest,args.location or profile.get('location'),args.event_id,args.date,args.time)
-        version=next(v for v in event['versions'] if v['revision']==event['latest'])
-        path=safe_path(cache,version['file'])
-        if digest(path.read_bytes())!=version['sha256']:raise ValueError('Export-Prüfsumme stimmt nicht')
-        payload=read_project(path)
+        payload=cached_project(cache,event)
     api=FreeShow(config.get('api_port',5506),os.environ.get('FREESHOW_API_PASSWORD',''),profile.get('output_ids',[]))
     api.wait_ready()
     identifier,reused=sync_project(api,payload,environment,select=True)
