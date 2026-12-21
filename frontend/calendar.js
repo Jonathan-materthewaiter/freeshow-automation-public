@@ -8,7 +8,137 @@ const serviceCalendar = (() => {
     let ownImportId = null;
     let pollTimer = null;
     let onChange = () => {};
+    let month = new Date();
     const element = id => document.getElementById(id);
+
+    const palette = [
+        ['#1d4ed8', '#eff6ff', '#1e3a8a'], ['#047857', '#ecfdf5', '#064e3b'],
+        ['#a21caf', '#fdf4ff', '#701a75'], ['#b45309', '#fffbeb', '#78350f'],
+        ['#b91c1c', '#fef2f2', '#7f1d1d'], ['#0e7490', '#ecfeff', '#164e63'],
+        ['#6d28d9', '#f5f3ff', '#4c1d95'], ['#475569', '#f1f5f9', '#1e293b'],
+    ];
+
+    function dateKey(date) {
+        return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    }
+
+    function monthFromDate(value) {
+        const [year, monthNumber] = value.split('-').map(Number);
+        return year && monthNumber ? new Date(year, monthNumber - 1, 1) : new Date();
+    }
+
+    function colorFor(location, target) {
+        let hash = 0;
+        for (const char of location) hash = (Math.imul(hash, 31) + char.codePointAt(0)) >>> 0;
+        const [color, background, text] = palette[hash % palette.length];
+        target.style.setProperty('--event-color', color);
+        target.style.setProperty('--event-bg', background);
+        target.style.setProperty('--event-text', text);
+    }
+
+    function selectEvent(event) {
+        const dateInput = element('serviceDate');
+        dateInput.value = event.date;
+        refreshSelection(event.date);
+        element('plannedService').value = event.id;
+        dateInput.dispatchEvent(new Event('change', { bubbles: true }));
+        closeCalendar();
+    }
+
+    function renderMonth() {
+        const year = month.getFullYear(), monthIndex = month.getMonth();
+        element('calendarMonth').textContent = month.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+        const first = new Date(year, monthIndex, 1);
+        const offset = (first.getDay() + 6) % 7;
+        const days = new Date(year, monthIndex + 1, 0).getDate();
+        const slotCount = Math.ceil((offset + days) / 7) * 7;
+        const monthKey = dateKey(first).slice(0, 7);
+        const events = (state.confirmed?.events || []).filter(event => event.date.startsWith(monthKey));
+        const grid = element('calendarDays');
+        grid.replaceChildren();
+        const today = dateKey(new Date());
+        for (let slot = 0; slot < slotCount; slot++) {
+            const date = new Date(year, monthIndex, slot - offset + 1);
+            const key = dateKey(date);
+            const cell = document.createElement('div');
+            cell.className = 'calendar-day';
+            cell.dataset.date = key;
+            if (date.getMonth() !== monthIndex) {
+                cell.classList.add('outside');
+                cell.setAttribute('aria-hidden', 'true');
+                grid.append(cell);
+                continue;
+            }
+            if (key === today) cell.classList.add('today');
+            const daily = events.filter(event => event.date === key).sort((a, b) => a.time.localeCompare(b.time) || a.location.localeCompare(b.location, 'de') || a.id.localeCompare(b.id));
+            if (!daily.length) cell.classList.add('empty');
+            const heading = document.createElement('span');
+            heading.className = 'calendar-day-heading';
+            const desktop = document.createElement('span');
+            desktop.className = 'calendar-desktop-date';
+            desktop.textContent = date.getDate();
+            const mobile = document.createElement('span');
+            mobile.className = 'calendar-mobile-date';
+            mobile.textContent = date.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+            heading.append(desktop, mobile);
+            cell.append(heading);
+            for (const event of daily) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'calendar-event';
+                button.dataset.eventId = event.id;
+                button.setAttribute('aria-label', `${mobile.textContent}, ${event.time}, ${event.location}, ${event.title}`);
+                if (selected()?.id === event.id) button.classList.add('selected');
+                colorFor(event.location, button);
+                for (const [value, className] of [[event.time, 'font-bold'], [event.location, 'font-semibold'], [event.title, '']]) {
+                    const text = document.createElement('span');
+                    text.textContent = value;
+                    text.className = className;
+                    button.append(text);
+                }
+                button.addEventListener('click', () => selectEvent(event));
+                cell.append(button);
+            }
+            grid.append(cell);
+        }
+        const empty = element('calendarMonthEmpty');
+        empty.hidden = events.length > 0;
+        empty.textContent = state.confirmed ? 'In diesem Monat sind keine freigegebenen Termine vorhanden.' : 'Noch kein freigegebener Kalender. Unter Verwalten kannst du einen Plan importieren.';
+        const legend = element('calendarLegend');
+        legend.replaceChildren();
+        for (const location of [...new Set(events.map(event => event.location))].sort((a, b) => a.localeCompare(b, 'de'))) {
+            const item = document.createElement('span');
+            item.className = 'calendar-legend-item';
+            const dot = document.createElement('span');
+            dot.className = 'calendar-legend-dot';
+            colorFor(location, dot);
+            item.append(dot, document.createTextNode(location));
+            legend.append(item);
+        }
+    }
+
+    function showManagement(show) {
+        element('calendarPanel').hidden = !show;
+        element('calendarMonthView').hidden = show;
+        element('calendarManageBtn').textContent = show ? 'Zur Monatsansicht' : 'Verwalten';
+        element('calendarManageBtn').setAttribute('aria-expanded', String(show));
+    }
+
+    function openCalendar() {
+        month = monthFromDate(element('serviceDate').value);
+        showManagement(false);
+        renderMonth();
+        const dialog = element('calendarDialog');
+        if (typeof dialog.showModal === 'function') dialog.showModal();
+        else dialog.setAttribute('open', '');
+    }
+
+    function closeCalendar() {
+        const dialog = element('calendarDialog');
+        if (typeof dialog.close === 'function') dialog.close();
+        else dialog.removeAttribute('open');
+        element('calendarOpenBtn').focus();
+    }
 
     async function requestJson(url, options) {
         const response = await fetch(url, options);
@@ -160,6 +290,7 @@ const serviceCalendar = (() => {
         else status('');
         if (job?.status !== 'processing') ownImportId = null;
         renderSummary();
+        renderMonth();
         if (previousConfirmed !== state.confirmed?.id) onChange();
         if (processing()) schedulePoll();
     }
@@ -253,6 +384,12 @@ const serviceCalendar = (() => {
 
     async function init(callback) {
         onChange = callback;
+        element('calendarOpenBtn').addEventListener('click', openCalendar);
+        element('calendarCloseBtn').addEventListener('click', closeCalendar);
+        element('calendarManageBtn').addEventListener('click', () => showManagement(element('calendarPanel').hidden));
+        element('calendarPrevBtn').addEventListener('click', () => { month = new Date(month.getFullYear(), month.getMonth() - 1, 1); renderMonth(); });
+        element('calendarNextBtn').addEventListener('click', () => { month = new Date(month.getFullYear(), month.getMonth() + 1, 1); renderMonth(); });
+        element('calendarTodayBtn').addEventListener('click', () => { month = new Date(); renderMonth(); });
         element('calendarUpload').addEventListener('submit', upload);
         element('calendarApproveBtn').addEventListener('click', approve);
         element('calendarAddBtn').addEventListener('click', () => {
