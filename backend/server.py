@@ -2,8 +2,6 @@ from flask import Flask, jsonify, request, send_from_directory, session, redirec
 import json
 import os
 import subprocess
-import zipfile
-import io
 import time
 import random
 import string
@@ -610,16 +608,12 @@ def save_service():
         "files": []
     }
 
-    json_bytes = json.dumps(project_data, indent=2, ensure_ascii=False).encode('utf-8')
-    zip_buffer = io.BytesIO()
-    with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr('project.json', json_bytes)
-
+    # FreeShow accepts plain project JSON when no media files are embedded.
     os.makedirs(SERVICES_DIR, exist_ok=True)
     filename = f"{safe_date}.project"
     filepath = os.path.join(SERVICES_DIR, filename)
-    with open(filepath, 'wb') as f:
-        f.write(zip_buffer.getvalue())
+    with open(filepath, 'w', encoding='utf-8') as f:
+        json.dump(project_data, f, indent=2, ensure_ascii=False)
 
     if BETA_MODE:
         return jsonify({"status": "success", "message": "Beta-Testprojekt lokal gespeichert."})
