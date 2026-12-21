@@ -39,10 +39,7 @@ def _first_advent(year: int) -> date:
 
 
 def get_church_year_name(d: date) -> str:
-    """Gibt den Namen des Sonntags/Feiertags zurück (nur für Sonntage)."""
-    if d.weekday() != 6:
-        return None
-    
+    """Gibt den Namen des Sonntags oder Feiertags zurück."""
     year = d.year
     easter = compute_easter(year)
 
@@ -63,7 +60,7 @@ def get_church_year_name(d: date) -> str:
         return "Pfingstsonntag"
     if d == easter + timedelta(days=50):
         return "Pfingstmontag"
-    if d == easter + timedelta(days=60):
+    if d == easter + timedelta(days=56):
         return "Trinitatis"
     if d == date(year, 12, 25):
         return "1. Weihnachtstag"
@@ -71,6 +68,9 @@ def get_church_year_name(d: date) -> str:
         return "2. Weihnachtstag"
     if d == date(year, 12, 31):
         return "Altjahresabend"
+
+    if d.weekday() != 6:
+        return None
 
     # --- Advent ---
     adv1 = _first_advent(year)
@@ -108,7 +108,7 @@ def get_church_year_name(d: date) -> str:
             return name
 
     # --- Sonntage nach Trinitatis ---
-    trinitatis = easter + timedelta(days=60)
+    trinitatis = easter + timedelta(days=56)
     for n in range(1, 28):
         if d == _sundays_after(trinitatis, n):
             return f"{n}. Sonntag nach Trinitatis"
@@ -119,15 +119,11 @@ def get_church_year_name(d: date) -> str:
 def get_church_year_for_date(d: date) -> tuple:
     """
     Gibt (titel_name, titel_date, naechster_sonntag_name, naechster_sonntag_date) zurück.
-    - titel_name: Kirchenjahresname für die Titelfolie (nächster Sonntag)
-    - naechster_sonntag_name: Kirchenjahresname für Abkündigungen (Sonntag danach)
+    - titel_name: Kirchenjahresname des gewählten Gottesdienstdatums
+    - naechster_sonntag_name: Kirchenjahresname des nächsten Sonntags
     """
-    # Nächster Sonntag (für Titelfolie)
-    title_sunday = next_sunday(d)
-    title_name = get_church_year_name(title_sunday) or "Gottesdienst"
-    
-    # Sonntag danach (für Abkündigungen)
-    next_sunday_date = title_sunday + timedelta(days=7)
+    title_name = get_church_year_name(d) or "Gottesdienst"
+    next_sunday_date = next_sunday(d + timedelta(days=1))
     next_name = get_church_year_name(next_sunday_date) or "Gottesdienst"
-    
-    return title_name, title_sunday.isoformat(), next_name, next_sunday_date.isoformat()
+
+    return title_name, d.isoformat(), next_name, next_sunday_date.isoformat()

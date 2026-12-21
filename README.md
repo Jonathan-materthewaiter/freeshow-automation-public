@@ -236,3 +236,45 @@ Bei Fragen oder Problemen:
 **Erstellt:** Dezember 2026  
 **Version:** 1.0  
 **Lizenz:** Privat
+
+## Öffentlicher PDF-Gottesdienstkalender
+
+Der Kalenderimport verarbeitet den öffentlichen gescannten Gottesdienstplan lokal mit Poppler, Tesseract und Pillow. Eine deutsche Tesseract-Sprachdatei wird bevorzugt; falls nur Englisch installiert ist, wird der Entwurf entsprechend als besonders prüfbedürftig gekennzeichnet. Die vertrauliche Kalenderdatei wird nicht benötigt.
+
+Zusätzliche Abhängigkeiten für die lokale Entwicklung bzw. eine freigegebene Beta-Bereitstellung:
+
+```bash
+sudo apt install poppler-utils tesseract-ocr tesseract-ocr-deu
+python3 -m pip install -r requirements.txt
+```
+
+In der Oberfläche wird das PDF zusammen mit dem Jahr der ersten Datumszeile ausgewählt. Der Server verarbeitet maximal eine Datei gleichzeitig im Hintergrund (8 MiB, bis zu vier Seiten, Zeitlimit). Entwürfe können überprüft, korrigiert, ergänzt und gelöscht werden. Nur ausdrücklich freigegebene Termine werden für Abkündigungen verwendet. Der letzte bestätigte Stand bleibt bei einem fehlgeschlagenen Import erhalten.
+
+Der Kalenderzustand liegt standardmäßig unter `services/calendar/` (alternativ ein persistentes, für den Anwendungsdienst beschreibbares Verzeichnis über `FREESHOW_CALENDAR_DIR`). PDFs und gerenderte Seiten werden temporär verarbeitet und anschließend entfernt. Kalenderdaten gehören nicht in das öffentliche Repository. Der Git-Pull auf dem Kirchen-PC erfolgt derzeit manuell; die Kalenderintegration verändert diesen Importweg nicht.
+
+Automatische Abkündigungen berücksichtigen den ausgewählten Gottesdienst und alle weiteren bestätigten Termine bis einschließlich des nächsten Sonntags. Gleichzeitig stattfindende Gottesdienste an anderen Orten bleiben enthalten. Eigene Änderungen an den Abkündigungen werden nur mit der Schaltfläche „Kalendervorschläge übernehmen“ durch neue Vorschläge ersetzt.
+
+Längere Terminlisten werden innerhalb desselben Abkündigungsblocks anhand der verfügbaren Textfläche auf mehrere Folien umbrochen. Schriftgrößen, Farben und Überschriften bleiben erhalten. Die Berechnung verwendet Schriftmetriken mit einem Sicherheitsabstand; die tatsächliche Darstellung ist beim FreeShow-Import zu prüfen.
+
+### Lokale Tests
+
+Python-Tests mit synthetischen Testdaten ausführen:
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+Für die OCR-Abnahme den Pfad zum bereitgestellten öffentlichen PDF und optional zum zugehörigen OCR-Referenzentwurf außerhalb des öffentlichen Repositorys angeben:
+
+```bash
+FREESHOW_TEST_PDF=/pfad/zum/oeffentlichen-plan.pdf \
+FREESHOW_TEST_REFERENCE=/pfad/zum/ocr-referenzentwurf.json \
+python3 -m unittest discover -s tests -v
+```
+
+Die DOM-Regressionstests benötigen Node.js und jsdom (lokal installierbar, ohne Dateien im Projekt zu erzeugen):
+
+```bash
+npm install --prefix /tmp/freeshow-ui-tests jsdom@26 --no-audit --no-fund
+NODE_PATH=/tmp/freeshow-ui-tests/node_modules node tests/test_calendar_ui.cjs
+```

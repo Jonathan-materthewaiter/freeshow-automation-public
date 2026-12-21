@@ -13,12 +13,16 @@ from datetime import datetime
 from functools import wraps
 from dotenv import load_dotenv
 from backend.church_calendar import get_church_year_name, next_sunday, get_church_year_for_date
+from backend.pdf_calendar import MAX_PDF_BYTES
+from backend.service_calendar import CalendarError, CalendarStore, next_events
+from backend.announcement_layout import paginate_lines
 
 load_dotenv()
 
 app = Flask(__name__, static_folder='../frontend', static_url_path='')
 app.secret_key = os.environ.get('SECRET_KEY', 'bitte-aendern-dev-secret')
 app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['MAX_CONTENT_LENGTH'] = MAX_PDF_BYTES + 512 * 1024
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BETA_MODE = os.environ.get('FREESHOW_BETA', '0') == '1'
@@ -26,6 +30,8 @@ DATA_DIR = os.environ.get('FREESHOW_DATA_DIR', os.path.join(REPO_DIR, 'data'))
 SONGS_FILE = os.path.join(DATA_DIR, 'songs.json')
 PROJECTS_FILE = os.path.join(DATA_DIR, 'projects.json')
 SERVICES_DIR = os.path.join(REPO_DIR, 'services')
+CALENDAR_DIR = os.environ.get('FREESHOW_CALENDAR_DIR', os.path.join(SERVICES_DIR, 'calendar'))
+calendar_store = CalendarStore(CALENDAR_DIR)
 LOGIN_STATE = os.path.join(REPO_DIR, '.login_state.json')
 SECURITY_LOG = os.path.join(REPO_DIR, 'security.log')
 GITHUB_PRIVATE_REPO = os.environ.get('GITHUB_PRIVATE_REPO', os.environ.get('GITHUB_REPO', 'DEIN-USER/dein-privates-repo'))
@@ -44,6 +50,11 @@ LOCATION_PREP = {
     "Neuhof": "in",
     "Netze": "in",
     "Graste": "in",
+    "Graster Kirche": "in der",
+    "Kapelle Netze": "in der",
+    "Martin Luther Haus Lamspringe": "im",
+    "Auferstehungskirche Neuhof": "in der",
+    "Oberschule Lamspringe": "in der",
 }
 
 def gen_id(length=11):
@@ -267,7 +278,6 @@ def build_title_show(title: str, subtitle: str):
 
 def build_announcements_show(terms: list, header: str, service_date: str, service_time: str):
     show_id = gen_uuid()
-    slide_id = gen_id()
     layout_id = gen_id()
     lines = []
     for t in terms:
@@ -280,25 +290,29 @@ def build_announcements_show(terms: list, header: str, service_date: str, servic
             {"style": "font-family:'Trebuchet MS';font-size:105px;color:#0074D9;", "value": t["location"]}
         ]
         lines.append({"align": "", "text": text_parts})
+    slides = {}
+    layout_slides = []
+    for page in paginate_lines(lines):
+        slide_id = gen_id()
+        slides[slide_id] = {
+            "group": "Vers", "color": "#5825f5", "settings": {}, "notes": "", "globalGroup": "verse",
+            "items": [
+                {"style": "top:313.79px;left:50.00px;height:733.21px;width:1820.00px;", "type": "text", "align": "", "auto": False, "lines": page},
+                {"style": "top:178.08px;left:50.00px;height:120.00px;width:1820.00px;", "type": "text", "align": "", "auto": False,
+                 "lines": [{"align": "", "text": [{"style": "font-family:'Trebuchet MS';font-size:105px;", "value": header}]}]},
+                {"style": "top:26.27px;left:50.00px;height:138.73px;width:1820.00px;", "type": "text", "align": "", "auto": False,
+                 "lines": [{"align": "", "text": [{"style": "font-family:'Trebuchet MS';font-size:150px;text-decoration:underline;color:#FFDC00;", "value": "Abkündigungen"}]}]}
+            ]
+        }
+        layout_slides.append({"id": slide_id})
     return show_id, {
         "name": f"Abkündigungen {service_date} {service_time}",
         "private": False, "category": "964a17bfb50",
         "settings": {"activeLayout": layout_id, "template": None},
         "timestamps": {"created": int(time.time()*1000), "modified": int(time.time()*1000), "used": None},
         "quickAccess": {}, "meta": {},
-        "slides": {
-            slide_id: {
-                "group": "Vers", "color": "#5825f5", "settings": {}, "notes": "", "globalGroup": "verse",
-                "items": [
-                    {"style": "top:313.79px;left:50.00px;height:733.21px;width:1820.00px;", "type": "text", "align": "", "auto": False, "lines": lines},
-                    {"style": "top:178.08px;left:50.00px;height:120.00px;width:1820.00px;", "type": "text", "align": "", "auto": False,
-                     "lines": [{"align": "", "text": [{"style": "font-family:'Trebuchet MS';font-size:105px;", "value": header}]}]},
-                    {"style": "top:26.27px;left:50.00px;height:138.73px;width:1820.00px;", "type": "text", "align": "", "auto": False,
-                     "lines": [{"align": "", "text": [{"style": "font-family:'Trebuchet MS';font-size:150px;text-decoration:underline;color:#FFDC00;", "value": "Abkündigungen"}]}]}
-                ]
-            }
-        },
-        "layouts": {layout_id: {"name": "Standard", "notes": "", "slides": [{"id": slide_id}]}},
+        "slides": slides,
+        "layouts": {layout_id: {"name": "Standard", "notes": "", "slides": layout_slides}},
         "media": {}
     }
 
@@ -372,6 +386,63 @@ def api_church_year():
     title_name, title_date, next_name, next_date = get_church_year_for_date(dt)
     return jsonify({"date": d, "title_name": title_name, "title_date": title_date,
                     "next_sunday_name": next_name, "next_sunday": next_date})
+
+
+# ---------- Öffentlicher PDF-Gottesdienstkalender ----------
+@app.errorhandler(413)
+def upload_too_large(_error):
+    return jsonify({"status": "error", "message": "Datei oder Anfrage ist zu groß. PDF-Limit: 8 MiB."}), 413
+
+
+@app.route('/api/calendar', methods=['GET'])
+@requires_auth
+def api_calendar():
+    try:
+        return jsonify(calendar_store.read())
+    except (CalendarError, OSError):
+        return jsonify({"status": "error", "message": "Kalender konnte nicht geladen werden."}), 500
+
+
+@app.route('/api/calendar/import', methods=['POST'])
+@requires_auth
+def api_calendar_import():
+    file = request.files.get('pdf')
+    if file is None:
+        return jsonify({"status": "error", "message": "Bitte eine PDF-Datei auswählen."}), 400
+    try:
+        year = int(request.form.get('start_year', ''))
+    except ValueError:
+        return jsonify({"status": "error", "message": "Bitte das Jahr der ersten Datumszeile angeben."}), 400
+    try:
+        job = calendar_store.start_import(file.stream, file.filename or '', year)
+        return jsonify(job), 202
+    except CalendarError as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 400
+    except OSError:
+        return jsonify({"status": "error", "message": "PDF konnte nicht lokal gespeichert werden."}), 500
+
+
+@app.route('/api/calendar/approve', methods=['POST'])
+@requires_auth
+def api_calendar_approve():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"status": "error", "message": "Ungültige Terminliste."}), 400
+    try:
+        return jsonify(calendar_store.approve(data.get('revision'), data.get('events'), data.get('confirmed')))
+    except CalendarError as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 400
+    except OSError:
+        return jsonify({"status": "error", "message": "Kalender konnte nicht gespeichert werden."}), 500
+
+
+@app.route('/api/calendar/next', methods=['GET'])
+@requires_auth
+def api_calendar_next():
+    try:
+        return jsonify(next_events(calendar_store.read()['confirmed'], request.args.get('event_id')))
+    except (CalendarError, OSError):
+        return jsonify({"status": "error", "message": "Kalender konnte nicht geladen werden."}), 500
 
 # ---------- Hilfe-Ticket ----------
 @app.route('/api/help', methods=['POST'])

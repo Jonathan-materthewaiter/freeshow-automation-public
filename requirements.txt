@@ -1,0 +1,4 @@
+Flask
+gunicorn
+python-dotenv
+Pillow>=9.1
