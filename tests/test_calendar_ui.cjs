@@ -168,12 +168,18 @@ async function run() {
     element('calendarOpenBtn').click();
     assert.equal(element('calendarMonth').textContent, 'Dezember 2026');
     assert.equal(element('calendarDays').querySelector('[data-date="2026-12-24"]').querySelectorAll('button').length, 3);
+    assert.notEqual(element('calendarDays').querySelector('[data-event-id="first"]').style.getPropertyValue('--event-color'), element('calendarDays').querySelector('[data-event-id="same-time"]').style.getPropertyValue('--event-color'));
     assert.equal(element('calendarDays').firstElementChild.dataset.date, '2026-11-30');
     assert(element('calendarLegend').textContent.includes('Testort A'));
     element('calendarNextBtn').click();
     assert.equal(element('calendarMonth').textContent, 'Januar 2027');
     assert.equal(element('calendarDays').firstElementChild.dataset.date, '2026-12-28');
     element('calendarPrevBtn').click();
+    assert.equal(element('calendarMonth').textContent, 'Dezember 2026');
+    element('calendarTodayBtn').click();
+    assert.equal(element('calendarMonth').textContent, new Date().toLocaleDateString('de-DE', {month:'long',year:'numeric'}));
+    element('calendarCloseBtn').click();
+    element('calendarOpenBtn').click();
     assert.equal(element('calendarMonth').textContent, 'Dezember 2026');
     element('calendarDays').querySelector('[data-event-id="first"]').click();
     assert.equal(element('serviceDate').value, '2026-12-24');

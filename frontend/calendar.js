@@ -17,6 +17,14 @@ const serviceCalendar = (() => {
         ['#b91c1c', '#fef2f2', '#7f1d1d'], ['#0e7490', '#ecfeff', '#164e63'],
         ['#6d28d9', '#f5f3ff', '#4c1d95'], ['#475569', '#f1f5f9', '#1e293b'],
     ];
+    const venueColors = new Map([
+        ['graster kirche', 0], ['graste', 0],
+        ['kapelle netze', 1], ['netze', 1],
+        ['martin luther haus lamspringe', 2], ['martin-luther haus', 2],
+        ['auferstehungskirche neuhof', 3], ['neuhof', 3],
+        ['oberschule lamspringe', 4], ['kloster-kirche', 5],
+        ['mathegottesdienst', 6],
+    ]);
 
     function dateKey(date) {
         return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -30,7 +38,7 @@ const serviceCalendar = (() => {
     function colorFor(location, target) {
         let hash = 0;
         for (const char of location) hash = (Math.imul(hash, 31) + char.codePointAt(0)) >>> 0;
-        const [color, background, text] = palette[hash % palette.length];
+        const [color, background, text] = palette[venueColors.get(location.trim().toLowerCase()) ?? hash % palette.length];
         target.style.setProperty('--event-color', color);
         target.style.setProperty('--event-bg', background);
         target.style.setProperty('--event-text', text);
