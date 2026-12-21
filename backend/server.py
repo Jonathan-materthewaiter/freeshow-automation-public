@@ -319,14 +319,36 @@ def get_songs():
 def get_templates():
     with open(PROJECTS_FILE, 'r', encoding='utf-8') as f:
         templates = json.load(f).get('projectTemplates', {})
+    standard = next((tpl for tpl in templates.values() if tpl.get('name') == 'Gottesdienst'), {})
+    standard_sections = {}
+    section_name = None
+    for item in standard.get('shows', []):
+        if item.get('type') == 'section':
+            section_name = item.get('name')
+            standard_sections[section_name] = []
+        if section_name:
+            standard_sections[section_name].append(item)
+
+    def film_section(name, color, optional=False):
+        blocks = standard_sections.get(name) or [
+            {"type": "section", "name": name, "color": color},
+            {"type": "show_placeholder", "name": "—"},
+        ]
+        if optional:
+            return [dict(item, optional_group=name) for item in blocks]
+        return blocks
+
     film_shows = [
         {"type": "title", "name": "Titelfolie", "color": "#FF4136"},
         {"type": "show_placeholder", "name": "Lied 1", "color": "#0074D9"},
+        *film_section("Epistel", "#FF851B", optional=True),
         {"type": "show_placeholder", "name": "Lied 2", "color": "#0074D9"},
+        *film_section("Evangelium", "#FF851B", optional=True),
         {"type": "section", "name": "Predigt", "color": "#85144b"},
         {"type": "show_placeholder", "name": "Lied 3", "color": "#0074D9"},
         {"type": "announcements", "name": "Abkündigungen", "color": "#2ECC40"},
         {"type": "show_placeholder", "name": "Lied 4", "color": "#0074D9"},
+        *film_section("Vaterunser", "#FFDC00"),
     ]
     film_id = next((tid for tid, tpl in templates.items()
                     if tpl.get('name') == 'Filmgottesdienst'), 'filmgottesdienst')
