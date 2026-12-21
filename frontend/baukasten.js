@@ -13,6 +13,7 @@
     function remember() {
         history.push(clone(blocks));
         if (history.length > 30) history.shift();
+        el('builderUndo').disabled = false;
     }
     function add(kind) {
         if (blocks.length >= maxBlocks) { status('Maximal 60 Bausteine möglich.'); return; }
@@ -110,7 +111,13 @@
             if (block.kind === 'custom') {
                 const input = document.createElement('input'); input.type = 'text'; input.maxLength = 100;
                 input.value = block.label || ''; input.setAttribute('aria-label', `Name Abschnitt ${index + 1}`);
-                input.addEventListener('input', () => { block.label = input.value; });
+                let editing = false;
+                input.addEventListener('blur', () => { editing = false; });
+                input.addEventListener('input', () => {
+                    if (block.label === input.value) return;
+                    if (!editing) { remember(); editing = true; }
+                    block.label = input.value;
+                });
                 content.append(input);
             }
             if (block.kind === 'show') {
@@ -118,7 +125,11 @@
                 select.add(new Option('– Show auswählen –', ''));
                 for (const song of songs) select.add(new Option(song.title, song.id));
                 select.value = block.show_id || '';
-                select.addEventListener('change', () => { block.show_id = select.value; });
+                select.addEventListener('change', () => {
+                    if (block.show_id === select.value) return;
+                    remember();
+                    block.show_id = select.value;
+                });
                 content.append(select);
             }
             const controls = document.createElement('div'); controls.className = 'block-controls';
@@ -139,25 +150,37 @@
 
     async function apply() {
         el('builderApply').disabled = true;
+        el('builderUndo').disabled = true;
+        const appliedBlocks = clone(blocks);
+        const appliedHistory = clone(history);
         try {
-            const response = await fetch('/api/baukasten/compile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ blocks }) });
+            const response = await fetch('/api/baukasten/compile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ blocks: appliedBlocks }) });
             const result = await response.json();
             if (!response.ok) throw new Error(result.message || 'Ablauf konnte nicht übernommen werden.');
             const previous = builderSession.read('builder');
-            const slots = new Set(result.shows.map(item => item.builder_slot));
-            const selections = Object.fromEntries(Object.entries(previous?.selections || {}).filter(([key]) => slots.has(key)));
-            builderSession.write('builder', { blocks, selections });
+            const retainedIds = new Set([...appliedBlocks, ...appliedHistory.flat()].map(block => block.id));
+            // A removed block can be restored by Undo after returning to the builder.
+            // Keep its selection while the corresponding block is still in the undo history.
+            const selections = Object.fromEntries(Object.entries(previous?.selections || {}).filter(([key]) => retainedIds.has(key.slice(0, key.lastIndexOf('_')))));
+            builderSession.write('builder', { blocks: appliedBlocks, selections, history: appliedHistory });
             builderSession.write('planner', { ...(builderSession.read('planner') || {}), templateId: builderSession.customId });
             window.location.assign('/');
         } catch (error) {
             status(error.message);
             el('builderApply').disabled = false;
+            el('builderUndo').disabled = !history.length;
         }
     }
 
     el('builderCancel').addEventListener('click', () => window.location.assign('/'));
     el('builderApply').addEventListener('click', apply);
-    el('builderUndo').addEventListener('click', () => { if (history.length) { blocks = history.pop(); render(); } });
+    el('builderUndo').addEventListener('click', () => {
+        if (history.length) {
+            blocks = history.pop();
+            render();
+            status('Letzte Änderung rückgängig gemacht.');
+        }
+    });
 
     (async () => {
         try {
@@ -168,6 +191,7 @@
             songs = data.songs;
             const previous = builderSession.read('builder');
             blocks = Array.isArray(previous?.blocks) ? clone(previous.blocks) : [{ id: newId(), kind: 'title' }, { id: newId(), kind: 'intro' }];
+            history = Array.isArray(previous?.history) ? clone(previous.history.filter(Array.isArray).slice(-30)) : [];
             renderLibrary(); render();
         } catch (error) { status(error.message); }
     })();
