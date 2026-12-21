@@ -1,0 +1,273 @@
+/* Review and approve public PDF calendar imports without adding OCR text as HTML. */
+const serviceCalendar = (() => {
+    let state = { confirmed: null, draft: null, import: null };
+    let rows = [];
+    let revision = null;
+    let dirty = false;
+    let submitting = false;
+    let ownImportId = null;
+    let pollTimer = null;
+    let onChange = () => {};
+    const element = id => document.getElementById(id);
+
+    async function requestJson(url, options) {
+        const response = await fetch(url, options);
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Kalenderanfrage fehlgeschlagen.');
+        return result;
+    }
+
+    function processing() {
+        return state.import?.status === 'processing';
+    }
+
+    function status(message, warning = false) {
+        const target = element('calendarStatus');
+        target.textContent = message || '';
+        target.className = `text-sm mt-3 ${warning ? 'text-amber-800' : 'text-slate-700'}`;
+    }
+
+    function displayDate(value) {
+        if (!value) return '';
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('de-DE');
+    }
+
+    function renderSummary() {
+        const confirmed = state.confirmed;
+        const draft = state.draft;
+        let text = confirmed
+            ? `${confirmed.events.length} freigegebene Termine · bestätigt ${displayDate(confirmed.confirmed_at)}`
+            : 'Noch kein freigegebener Gottesdienstkalender.';
+        if (draft) text += ` · ${draft.events.length} Termine im ungeprüften Entwurf (OCR: ${draft.ocr_language})`;
+        if (dirty) text += ' · Ungespeicherte Änderungen';
+        element('calendarSummary').textContent = text;
+        const busy = processing() || submitting;
+        for (const id of ['calendarImportBtn', 'calendarApproveBtn', 'calendarAddBtn', 'calendarPdf', 'calendarYear']) {
+            element(id).disabled = busy;
+        }
+        element('calendarRows').querySelectorAll('input, button').forEach(input => { input.disabled = busy; });
+    }
+
+    function markChanged(row) {
+        dirty = true;
+        row.review_required = true;
+        renderSummary();
+    }
+
+    function renderRows() {
+        const body = element('calendarRows');
+        body.replaceChildren();
+        if (!rows.length) {
+            const tr = body.insertRow();
+            const cell = tr.insertCell();
+            cell.colSpan = 6;
+            cell.className = 'p-4 text-slate-500 text-center';
+            cell.textContent = 'Noch keine Termine in dieser Liste.';
+        }
+        rows.forEach((row, index) => {
+            const tr = body.insertRow();
+            tr.className = row.review_required || row.warnings?.length ? 'border-b border-slate-200 bg-amber-50/40 align-top' : 'border-b border-slate-200 align-top';
+            const review = document.createElement('span');
+            review.className = 'font-semibold block';
+            review.textContent = row.review_required ? 'Zu prüfen' : 'Freigegeben';
+            for (const [field, type, label] of [['date', 'date', 'Datum'], ['time', 'time', 'Uhrzeit'], ['title', 'text', 'Gottesdienstart'], ['location', 'text', 'Ort']]) {
+                const cell = tr.insertCell();
+                cell.className = 'p-2';
+                const input = document.createElement('input');
+                input.type = type;
+                input.value = row[field] || '';
+                input.required = true;
+                input.setAttribute('aria-label', `${label}, Termin ${index + 1}`);
+                input.className = `border rounded p-1.5 w-full bg-white ${type === 'text' ? 'min-w-[155px]' : 'min-w-[105px]'}`;
+                if (field === 'title') input.maxLength = 500;
+                if (field === 'location') input.maxLength = 200;
+                input.addEventListener('input', () => {
+                    row[field] = input.value;
+                    review.textContent = 'Zu prüfen';
+                    markChanged(row);
+                });
+                cell.append(input);
+            }
+            const source = tr.insertCell();
+            source.className = 'p-2 min-w-[180px] text-xs text-slate-700';
+            source.append(review);
+            const origin = document.createElement('p');
+            origin.textContent = row.source || 'Manuell';
+            if (row.source_page && row.source_row) origin.textContent += ` · S. ${row.source_page}, Z. ${row.source_row}`;
+            source.append(origin);
+            if (row.warnings?.length) {
+                const list = document.createElement('ul');
+                list.className = 'mt-1 text-amber-800 list-disc pl-4';
+                for (const warning of row.warnings) {
+                    const item = document.createElement('li');
+                    item.textContent = warning;
+                    list.append(item);
+                }
+                source.append(list);
+            }
+            if (row.raw_ocr || row.row_label_ocr) {
+                const details = document.createElement('details');
+                const summary = document.createElement('summary');
+                summary.textContent = 'OCR-Originaltext';
+                details.append(summary);
+                const raw = document.createElement('p');
+                raw.textContent = [row.row_label_ocr, row.raw_ocr, row.column_location].filter(Boolean).join(' · ');
+                details.append(raw);
+                source.append(details);
+            }
+            const action = tr.insertCell();
+            action.className = 'p-2';
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'text-red-700 text-sm font-medium hover:underline';
+            remove.textContent = 'Entfernen';
+            remove.addEventListener('click', () => { rows.splice(index, 1); dirty = true; renderRows(); });
+            action.append(remove);
+        });
+        renderSummary();
+    }
+
+    function update(newState, force = false) {
+        const previousConfirmed = state.confirmed?.id;
+        state = newState;
+        const editable = state.draft || state.confirmed;
+        const nextRevision = editable?.id || null;
+        const ownNewDraft = state.draft?.id && state.draft.id === ownImportId;
+        let conflict = false;
+        if (force || nextRevision !== revision) {
+            if (!dirty || force || ownNewDraft) {
+                rows = (editable?.events || []).map(event => ({ ...event }));
+                revision = nextRevision;
+                dirty = false;
+                renderRows();
+            } else {
+                conflict = true;
+            }
+        }
+        const warnings = element('calendarWarnings');
+        warnings.replaceChildren();
+        for (const warning of state.draft?.warnings || []) {
+            const item = document.createElement('li');
+            item.textContent = warning;
+            warnings.append(item);
+        }
+        const job = state.import;
+        if (conflict) status('Die Liste wurde in einer anderen Sitzung geändert. Deine Bearbeitung bleibt erhalten; bitte vor der Freigabe die Seite neu laden.', true);
+        else if (job?.status === 'processing') status('PDF wird auf dem Server gelesen. Du kannst währenddessen weiter planen.');
+        else if (job?.status === 'error') status(job.message, true);
+        else if (job?.status === 'complete' && state.draft) status(job.message);
+        else status('');
+        if (job?.status !== 'processing') ownImportId = null;
+        renderSummary();
+        if (previousConfirmed !== state.confirmed?.id) onChange();
+        if (processing()) schedulePoll();
+    }
+
+    function schedulePoll() {
+        clearTimeout(pollTimer);
+        pollTimer = setTimeout(async () => {
+            try {
+                update(await requestJson('/api/calendar'));
+            } catch (error) {
+                status('Importstatus nicht abrufbar. Die zuletzt freigegebene Liste bleibt erhalten.', true);
+                schedulePoll();
+            }
+        }, 1500);
+    }
+
+    async function upload(event) {
+        event.preventDefault();
+        if (dirty && !window.confirm('Der neue PDF-Entwurf ersetzt deine bisherigen ungespeicherten Kalenderänderungen, sobald der Import erfolgreich ist. Fortfahren?')) return;
+        const pdf = element('calendarPdf').files[0];
+        if (!pdf) return;
+        if (pdf.size > 8 * 1024 * 1024) { status('PDF ist größer als 8 MiB.', true); return; }
+        const data = new FormData();
+        data.append('pdf', pdf);
+        data.append('start_year', element('calendarYear').value);
+        submitting = true;
+        renderSummary();
+        try {
+            const job = await requestJson('/api/calendar/import', { method: 'POST', body: data });
+            ownImportId = job.id;
+            state.import = job;
+            status('PDF wird verarbeitet.');
+            schedulePoll();
+        } catch (error) {
+            status(error.message, true);
+        } finally {
+            submitting = false;
+            renderSummary();
+        }
+    }
+
+    async function approve() {
+        const missing = rows.findIndex(row => ['date', 'time', 'title', 'location'].some(key => !row[key]?.trim()));
+        if (missing !== -1) { status(`Termin ${missing + 1}: Bitte alle Felder prüfen und ausfüllen.`, true); return; }
+        if (!window.confirm(`Ich habe alle ${rows.length} Termine geprüft und möchte diese Liste für die automatischen Abkündigungen freigeben.`)) return;
+        submitting = true;
+        renderSummary();
+        try {
+            const events = rows.map(({ id, date, time, title, location }) => ({ id, date, time, title, location }));
+            const result = await requestJson('/api/calendar/approve', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ revision, events, confirmed: true }),
+            });
+            update(result, true);
+            status(`${result.confirmed.events.length} geprüfte Termine freigegeben.`);
+        } catch (error) {
+            status(error.message, true);
+        } finally {
+            submitting = false;
+            renderSummary();
+        }
+    }
+
+    function refreshSelection(date) {
+        const select = element('plannedService');
+        const previous = select.value;
+        const events = (state.confirmed?.events || []).filter(event => event.date === date);
+        select.replaceChildren(new Option('-- Gottesdienst wählen --', ''));
+        for (const event of events) select.add(new Option(`${event.time} · ${event.location} · ${event.title}`, event.id));
+        if (events.some(event => event.id === previous)) select.value = previous;
+        else if (events.length === 1) select.value = events[0].id;
+        const hint = element('plannedServiceHint');
+        if (!state.confirmed) hint.textContent = 'Noch kein freigegebener Kalender. Abkündigungen können manuell eingegeben werden.';
+        else if (!events.length) hint.textContent = 'Kein bestätigter Gottesdienst für dieses Datum. Bitte Datum prüfen oder Abkündigungen manuell eingeben.';
+        else if (events.length > 1 && !select.value) hint.textContent = 'Mehrere Gottesdienste an diesem Tag. Bitte den zu planenden Termin auswählen.';
+        else hint.textContent = '';
+    }
+
+    function selected() {
+        const id = element('plannedService').value;
+        return state.confirmed?.events.find(event => event.id === id) || null;
+    }
+
+    function locations() {
+        return (state.confirmed?.events || []).map(event => event.location);
+    }
+
+    async function suggestions() {
+        return requestJson(`/api/calendar/next?event_id=${encodeURIComponent(selected()?.id || '')}`);
+    }
+
+    async function init(callback) {
+        onChange = callback;
+        element('calendarUpload').addEventListener('submit', upload);
+        element('calendarApproveBtn').addEventListener('click', approve);
+        element('calendarAddBtn').addEventListener('click', () => {
+            rows.push({ id: null, date: '', time: '', title: '', location: '', source: 'Manuell', review_required: true });
+            dirty = true;
+            renderRows();
+        });
+        element('plannedService').addEventListener('change', onChange);
+        try {
+            update(await requestJson('/api/calendar'), true);
+        } catch (error) {
+            renderRows();
+            status('Kalender konnte nicht geladen werden: ' + error.message, true);
+        }
+    }
+
+    return { init, refreshSelection, selected, suggestions, locations };
+})();

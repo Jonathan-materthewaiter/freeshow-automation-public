@@ -34,8 +34,48 @@
                 </select>
             </div>
         </div>
+        <div class="mb-4">
+            <label for="plannedService" class="block text-sm font-semibold text-slate-700 mb-1">Geplanter Gottesdienst aus dem Kalender</label>
+            <select id="plannedService" class="w-full border rounded-lg p-2 bg-slate-50">
+                <option value="">-- Gottesdienst wählen --</option>
+            </select>
+            <p id="plannedServiceHint" class="text-sm text-slate-600 mt-1" role="status"></p>
+        </div>
         <div id="churchYearInfo" class="hidden p-3 bg-indigo-50 border border-indigo-200 rounded-lg text-sm text-indigo-800"></div>
     </div>
+
+    <details class="bg-white rounded-xl shadow-lg border border-slate-200 p-6" id="calendarPanel">
+        <summary class="text-lg font-bold text-slate-700 cursor-pointer">Gottesdienstkalender</summary>
+        <p id="calendarSummary" class="text-sm text-slate-600 mt-3" role="status">Kalender wird geladen …</p>
+        <form id="calendarUpload" class="mt-4 space-y-3">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <label class="text-sm font-semibold text-slate-700">Öffentlicher PDF-Gottesdienstplan
+                    <input type="file" id="calendarPdf" accept="application/pdf,.pdf" required class="block w-full text-sm mt-1">
+                </label>
+                <label class="text-sm font-semibold text-slate-700">Jahr der ersten Datumszeile
+                    <input type="number" id="calendarYear" min="1900" max="2200" required placeholder="JJJJ" class="block w-full border rounded-lg p-2 mt-1">
+                </label>
+            </div>
+            <p class="text-xs text-slate-500">Scan mit vier Ortsspalten, maximal 8 MiB und 4 Seiten. Verarbeitung erfolgt lokal auf dem Server.</p>
+            <button type="submit" id="calendarImportBtn" class="bg-indigo-600 text-white font-semibold rounded-lg px-4 py-2 text-sm disabled:opacity-50">PDF importieren</button>
+        </form>
+        <p id="calendarStatus" class="text-sm mt-3" role="status" aria-live="polite"></p>
+        <ul id="calendarWarnings" class="text-sm text-amber-800 space-y-1 mt-2 list-disc pl-5"></ul>
+        <div class="mt-4 overflow-x-auto">
+            <table class="w-full text-sm text-left border-collapse min-w-[790px]">
+                <thead class="bg-slate-100 text-slate-700"><tr>
+                    <th scope="col" class="p-2">Datum</th><th scope="col" class="p-2">Uhrzeit</th>
+                    <th scope="col" class="p-2">Gottesdienstart</th><th scope="col" class="p-2">Ort</th>
+                    <th scope="col" class="p-2">Herkunft / Prüfung</th><th scope="col" class="p-2">Aktion</th>
+                </tr></thead>
+                <tbody id="calendarRows"></tbody>
+            </table>
+        </div>
+        <div class="flex flex-wrap gap-3 mt-4">
+            <button type="button" id="calendarAddBtn" class="text-indigo-700 font-semibold text-sm">+ Termin hinzufügen</button>
+            <button type="button" id="calendarApproveBtn" class="bg-green-700 hover:bg-green-800 text-white font-semibold px-4 py-2 rounded-lg text-sm disabled:opacity-50">Geprüfte Liste freigeben</button>
+        </div>
+    </details>
 
     <!-- 2) Titelfolie -->
     <div class="bg-white rounded-xl shadow-lg border border-slate-200 p-6">
@@ -76,8 +116,11 @@
                     <select id="abkDefaultLocation" class="w-full border rounded-lg p-2"></select>
                 </div>
             </div>
+            <div id="abkCalendarWarning" class="hidden rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status"></div>
+            <button type="button" id="abkRefreshBtn" class="text-sm text-indigo-600 font-semibold hover:underline">Kalendervorschläge übernehmen</button>
             <div id="abkTerms" class="space-y-2"></div>
-            <button type="button" onclick="addAbkTerm()" class="text-sm text-indigo-600 font-semibold hover:underline">+ weiteren Termin hinzufügen</button>
+            <datalist id="abkLocations"></datalist>
+            <button type="button" onclick="addManualAbkTerm()" class="text-sm text-indigo-600 font-semibold hover:underline">+ weiteren Termin hinzufügen</button>
         </div>
     </div>
 
@@ -99,6 +142,7 @@
 
 </div>
 
+<script src="/calendar.js"></script>
 <script>
     const LOCATIONS = ["Martin-Luther Haus", "Neuhof", "Netze", "Graste", "Kloster-Kirche", "Mathegottesdienst"];
     const LOCATION_PREP = {
@@ -107,24 +151,35 @@
         "Kloster-Kirche": "in der",
         "Neuhof": "in",
         "Netze": "in",
-        "Graste": "in"
+        "Graste": "in",
+        "Graster Kirche": "in der",
+        "Kapelle Netze": "in der",
+        "Martin Luther Haus Lamspringe": "im",
+        "Auferstehungskirche Neuhof": "in der",
+        "Oberschule Lamspringe": "in der"
     };
     let songs = [], templates = {}, currentStructure = [], tomSelects = [], tomByPid = {};
     let abkTermCounter = 0, churchYearData = null, currentTemplateId = null;
     let optionalSections = {};
     let betaMode = false;
+    let abkDirty = false, abkEditVersion = 0, abkRequestVersion = 0, abkPending = false;
     function saveButtonLabel() {
         return betaMode ? '💾 Testprojekt speichern' : '💾 Speichern & zu GitHub senden';
     }
 
     // Orts-Dropdowns befüllen
-    function locationOptions(selected) {
-        return LOCATIONS.map(l => `<option value="${l}"${l === selected ? ' selected' : ''}>${l}</option>`).join('');
+    function refreshLocations() {
+        const select = document.getElementById('abkDefaultLocation');
+        const chosen = select.value || LOCATIONS[0];
+        const locations = [...new Set([...LOCATIONS, ...serviceCalendar.locations(), chosen])];
+        select.replaceChildren(...locations.map(location => new Option(location, location)));
+        select.value = chosen;
+        document.getElementById('abkLocations').replaceChildren(...locations.map(location => new Option(location, location)));
     }
-    document.getElementById('abkDefaultLocation').innerHTML = locationOptions(LOCATIONS[0]);
+    refreshLocations();
 
     document.getElementById('serviceDate').valueAsDate = new Date();
-    (async () => { await loadData(); await onDateChange(); })();
+    (async () => { await Promise.all([loadData(), serviceCalendar.init(onCalendarChange)]); await onDateChange(); })();
     (async () => {
         try {
             const r = await fetch('/api/me');
@@ -146,47 +201,99 @@
     document.querySelectorAll('input[name="titleMode"]').forEach(r => r.addEventListener('change', e => {
         const mode = e.target.value;
         document.getElementById('titleFields').classList.toggle('hidden', mode === 'none');
-        if (mode === 'manual') { document.getElementById('titleMain').value = ''; document.getElementById('titleSub').value = ''; }
-        else if (mode === 'auto' && churchYearData) fillTitleAuto();
+        if (mode === 'auto' && churchYearData) fillTitleAuto();
         refreshBuilder();
     }));
     document.querySelectorAll('input[name="abkMode"]').forEach(r => r.addEventListener('change', e => {
         const mode = e.target.value;
         document.getElementById('abkFields').classList.toggle('hidden', mode === 'none');
-        if (mode === 'manual') { document.getElementById('abkTerms').innerHTML = ''; abkTermCounter = 0; }
-        else if (mode === 'auto' && churchYearData) fillAbkAuto();
+        document.getElementById('abkRefreshBtn').classList.toggle('hidden', mode !== 'auto');
+        if (mode === 'auto') fillAbkAuto();
+        else { abkRequestVersion++; abkPending = false; abkWarning(''); }
         refreshBuilder();
     }));
 
     document.getElementById('serviceDate').addEventListener('change', onDateChange);
+    document.getElementById('abkTerms').addEventListener('input', markAbkEdited);
+    document.getElementById('abkTerms').addEventListener('change', markAbkEdited);
+    document.getElementById('abkRefreshBtn').addEventListener('click', () => fillAbkAuto(true));
+
+    function onCalendarChange() {
+        refreshLocations();
+        serviceCalendar.refreshSelection(document.getElementById('serviceDate').value);
+        if (churchYearData && getRadio('titleMode') === 'auto') fillTitleAuto();
+        if (getRadio('abkMode') === 'auto') fillAbkAuto();
+    }
 
     async function onDateChange() {
         const d = document.getElementById('serviceDate').value;
-        if (!d) return;
+        churchYearData = null;
+        serviceCalendar.refreshSelection(d);
+        if (getRadio('abkMode') === 'auto') fillAbkAuto();
+        if (!d) { churchYearData = null; document.getElementById('churchYearInfo').classList.add('hidden'); return; }
         try {
             const res = await fetch(`/api/church-year?date=${d}`);
-            churchYearData = await res.json();
+            const result = await res.json();
+            if (!res.ok) throw new Error(result.error || 'Kirchenjahr konnte nicht geladen werden.');
+            if (document.getElementById('serviceDate').value !== d) return;
+            churchYearData = result;
             document.getElementById('churchYearInfo').classList.remove('hidden');
             document.getElementById('churchYearInfo').innerHTML =
                 `📅 <b>${churchYearData.title_name}</b> (${churchYearData.title_date}) &nbsp;|&nbsp; Nächster Sonntag: <b>${churchYearData.next_sunday_name}</b> (${churchYearData.next_sunday})`;
             if (getRadio('titleMode') === 'auto') fillTitleAuto();
-            if (getRadio('abkMode') === 'auto') fillAbkAuto();
-        } catch (e) { console.error(e); }
+        } catch (e) {
+            if (document.getElementById('serviceDate').value !== d) return;
+            const info = document.getElementById('churchYearInfo');
+            info.classList.remove('hidden');
+            info.textContent = 'Kirchenjahresdatum konnte nicht geladen werden. Bitte erneut versuchen oder die Titelfolie manuell eingeben.';
+        }
     }
 
     function fillTitleAuto() {
         if (!churchYearData) return;
-        const loc = document.getElementById('abkDefaultLocation').value;
+        const loc = serviceCalendar.selected()?.location || document.getElementById('abkDefaultLocation').value;
         const dFmt = churchYearData.title_date.split('-').reverse().join('.');
         document.getElementById('titleMain').value = churchYearData.title_name;
         document.getElementById('titleSub').value = buildSubtitle(dFmt, loc);
     }
 
-    function fillAbkAuto() {
-        if (!churchYearData) return;
-        document.getElementById('abkTerms').innerHTML = '';
-        abkTermCounter = 0;
-        addAbkTerm(churchYearData.next_sunday, churchYearData.next_sunday_name);
+    function abkWarning(message) {
+        const element = document.getElementById('abkCalendarWarning');
+        element.textContent = message || '';
+        element.classList.toggle('hidden', !message);
+    }
+
+    function markAbkEdited() {
+        abkDirty = true;
+        abkEditVersion++;
+        if (abkPending) abkWarning('Deine manuell geänderten Abkündigungen bleiben erhalten.');
+    }
+
+    async function fillAbkAuto(force = false) {
+        const version = ++abkRequestVersion;
+        const editVersion = abkEditVersion;
+        if (abkDirty && !force) {
+            abkPending = false;
+            abkWarning('Deine manuell geänderten Abkündigungen bleiben erhalten. Bei Bedarf Kalendervorschläge neu übernehmen.');
+            return;
+        }
+        abkPending = true;
+        abkWarning('Kalendervorschläge werden geladen …');
+        try {
+            const result = await serviceCalendar.suggestions();
+            if (version !== abkRequestVersion || editVersion !== abkEditVersion || getRadio('abkMode') !== 'auto') return;
+            document.getElementById('abkTerms').replaceChildren();
+            abkTermCounter = 0;
+            for (const event of result.events) addAbkTerm(event.date, event.title, event.time, event.location);
+            abkDirty = false;
+            abkWarning(result.warning);
+        } catch (error) {
+            if (version !== abkRequestVersion || editVersion !== abkEditVersion) return;
+            if (!abkDirty) document.getElementById('abkTerms').replaceChildren();
+            abkWarning('Kalendervorschläge konnten nicht geladen werden. Bitte Kalender prüfen oder Termine manuell bearbeiten.');
+        } finally {
+            if (version === abkRequestVersion) abkPending = false;
+        }
     }
 
     async function loadData() {
@@ -299,38 +406,51 @@
         });
     }
 
-    function addAbkTerm(dateVal, titleVal) {
+    function addAbkTerm(dateVal, titleVal, timeVal, locationVal) {
         abkTermCounter++;
         const id = abkTermCounter;
         const d = dateVal || '';
         const t = titleVal || '';
-        const time = document.getElementById('abkDefaultTime').value || '10:00';
-        const loc = document.getElementById('abkDefaultLocation').value;
+        const time = timeVal ?? document.getElementById('abkDefaultTime').value;
+        const loc = locationVal ?? document.getElementById('abkDefaultLocation').value;
         const div = document.createElement('div');
         div.className = 'bg-slate-50 border rounded-lg p-3';
         div.id = `abkTerm_${id}`;
         div.innerHTML = `
-            <div class="grid grid-cols-12 gap-2 items-center">
-                <input type="date" class="col-span-3 border rounded p-1.5 text-sm abk-date" value="${d}">
-                <input type="text" class="col-span-4 border rounded p-1.5 text-sm abk-title" value="${t}" placeholder="Titel">
-                <input type="time" class="col-span-2 border rounded p-1.5 text-sm abk-time" value="${time}">
-                <select class="col-span-2 border rounded p-1.5 text-sm abk-loc">${locationOptions(loc)}</select>
-                <button type="button" onclick="document.getElementById('abkTerm_${id}').remove()" class="col-span-1 text-red-500 font-bold">×</button>
+            <div class="grid grid-cols-2 md:grid-cols-12 gap-2 items-center">
+                <input type="date" aria-label="Datum" class="md:col-span-3 border rounded p-1.5 text-sm abk-date">
+                <input type="time" aria-label="Uhrzeit" class="md:col-span-2 border rounded p-1.5 text-sm abk-time">
+                <input type="text" aria-label="Gottesdienstart" class="col-span-2 md:col-span-3 border rounded p-1.5 text-sm abk-title" placeholder="Titel">
+                <input type="text" aria-label="Ort" list="abkLocations" class="md:col-span-3 border rounded p-1.5 text-sm abk-loc" placeholder="Ort">
+                <button type="button" aria-label="Termin entfernen" class="md:col-span-1 text-red-500 font-bold">×</button>
             </div>`;
+        div.querySelector('.abk-date').value = d;
+        div.querySelector('.abk-title').value = t;
+        div.querySelector('.abk-time').value = time;
+        div.querySelector('.abk-loc').value = loc;
+        div.querySelector('button').addEventListener('click', () => { div.remove(); markAbkEdited(); });
         document.getElementById('abkTerms').appendChild(div);
+    }
+
+    function addManualAbkTerm() {
+        addAbkTerm();
+        markAbkEdited();
     }
 
     function collectAbkTerms() {
         const terms = [];
+        if (getRadio('abkMode') === 'none') return terms;
+        if (getRadio('abkMode') === 'auto' && abkPending) throw new Error('Bitte warten, bis die Kalendervorschläge geladen sind.');
         document.querySelectorAll('#abkTerms > div').forEach(row => {
             const d = row.querySelector('.abk-date').value;
-            if (!d) return;
+            const title = row.querySelector('.abk-title').value.trim();
+            const time = row.querySelector('.abk-time').value;
+            const location = row.querySelector('.abk-loc').value.trim();
+            if (!d || !title || !time || !location) throw new Error('Bitte alle Abkündigungstermine vollständig ausfüllen oder löschen.');
             const [, m, day] = d.split('-');
             terms.push({
                 date: `${day}.${m}`,
-                title: row.querySelector('.abk-title').value || 'Gottesdienst',
-                time: row.querySelector('.abk-time').value || '10:00',
-                location: row.querySelector('.abk-loc').value
+                title, time, location
             });
         });
         return terms;
@@ -356,27 +476,29 @@
         });
         finalShows.sort((a, b) => (a.index || 0) - (b.index || 0));
 
-        const payload = {
-            date: document.getElementById('serviceDate').value,
-            template: (templates[currentTemplateId] && templates[currentTemplateId].name) || 'Gottesdienst',
-            title: {
-                mode: getRadio('titleMode'),
-                title: document.getElementById('titleMain').value,
-                subtitle: document.getElementById('titleSub').value
-            },
-            announcements: {
-                mode: getRadio('abkMode'),
-                terms: collectAbkTerms()
-            },
-            service_data: {
-                name: `Gottesdienst ${document.getElementById('serviceDate').value}`,
-                parent: "/",
-                shows: finalShows,
-                created: Date.now(), modified: Date.now()
-            }
-        };
-
         try {
+            const date = document.getElementById('serviceDate').value;
+            if (!date) throw new Error('Bitte ein Gottesdienstdatum auswählen.');
+            if (getRadio('titleMode') === 'auto' && churchYearData?.title_date !== date) throw new Error('Bitte das Kirchenjahresdatum laden oder die Titelfolie manuell eingeben.');
+            const payload = {
+                date,
+                template: (templates[currentTemplateId] && templates[currentTemplateId].name) || 'Gottesdienst',
+                title: {
+                    mode: getRadio('titleMode'),
+                    title: document.getElementById('titleMain').value,
+                    subtitle: document.getElementById('titleSub').value
+                },
+                announcements: {
+                    mode: getRadio('abkMode'),
+                    terms: collectAbkTerms()
+                },
+                service_data: {
+                    name: `Gottesdienst ${date}`,
+                    parent: "/",
+                    shows: finalShows,
+                    created: Date.now(), modified: Date.now()
+                }
+            };
             const res = await fetch('/api/save', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
