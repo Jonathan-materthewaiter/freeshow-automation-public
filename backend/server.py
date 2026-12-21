@@ -21,8 +21,10 @@ app.secret_key = os.environ.get('SECRET_KEY', 'bitte-aendern-dev-secret')
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SONGS_FILE = os.path.join(REPO_DIR, 'data', 'songs.json')
-PROJECTS_FILE = os.path.join(REPO_DIR, 'data', 'projects.json')
+BETA_MODE = os.environ.get('FREESHOW_BETA', '0') == '1'
+DATA_DIR = os.environ.get('FREESHOW_DATA_DIR', os.path.join(REPO_DIR, 'data'))
+SONGS_FILE = os.path.join(DATA_DIR, 'songs.json')
+PROJECTS_FILE = os.path.join(DATA_DIR, 'projects.json')
 SERVICES_DIR = os.path.join(REPO_DIR, 'services')
 LOGIN_STATE = os.path.join(REPO_DIR, '.login_state.json')
 SECURITY_LOG = os.path.join(REPO_DIR, 'security.log')
@@ -65,7 +67,7 @@ def save_state(st):
 def github_post(path, payload, repo=None):
     """POST zur GitHub REST API - Token bleibt serverseitig!"""
     token = os.environ.get('GITHUB_TOKEN', '')
-    if not token:
+    if BETA_MODE or not token:
         return None
     repo = repo or GITHUB_PRIVATE_REPO
     req = urllib.request.Request(
@@ -86,7 +88,7 @@ def github_post(path, payload, repo=None):
 def ensure_label(name, color='d73a4a', repo=None):
     """Legt das Label im Repo an, falls es fehlt (best effort)."""
     token = os.environ.get('GITHUB_TOKEN', '')
-    if not token:
+    if BETA_MODE or not token:
         return
     repo = repo or GITHUB_PRIVATE_REPO
     req = urllib.request.Request(
@@ -304,7 +306,7 @@ def build_announcements_show(terms: list, header: str, service_date: str, servic
 @app.route('/api/me')
 @requires_auth
 def api_me():
-    return jsonify({"user": session.get('user', '')})
+    return jsonify({"user": session.get('user', ''), "beta": BETA_MODE})
 
 @app.route('/api/songs')
 @requires_auth
@@ -316,7 +318,46 @@ def get_songs():
 @requires_auth
 def get_templates():
     with open(PROJECTS_FILE, 'r', encoding='utf-8') as f:
-        return jsonify(json.load(f).get('projectTemplates', {}))
+        templates = json.load(f).get('projectTemplates', {})
+    standard = next((tpl for tpl in templates.values() if tpl.get('name') == 'Gottesdienst'), {})
+    standard_sections = {}
+    section_name = None
+    for item in standard.get('shows', []):
+        if item.get('type') == 'section':
+            section_name = item.get('name')
+            standard_sections[section_name] = []
+        if section_name:
+            standard_sections[section_name].append(item)
+
+    def film_section(name, color, optional=False):
+        blocks = standard_sections.get(name) or [
+            {"type": "section", "name": name, "color": color},
+            {"type": "show_placeholder", "name": "—"},
+        ]
+        if optional:
+            return [dict(item, optional_group=name) for item in blocks]
+        return blocks
+
+    film_shows = [
+        {"type": "title", "name": "Titelfolie", "color": "#FF4136"},
+        {"type": "show_placeholder", "name": "Lied 1", "color": "#0074D9"},
+        *film_section("Epistel", "#FF851B", optional=True),
+        {"type": "show_placeholder", "name": "Lied 2", "color": "#0074D9"},
+        *film_section("Evangelium", "#FF851B", optional=True),
+        {"type": "section", "name": "Predigt", "color": "#85144b"},
+        {"type": "show_placeholder", "name": "Lied 3", "color": "#0074D9"},
+        {"type": "announcements", "name": "Abkündigungen", "color": "#2ECC40"},
+        {"type": "show_placeholder", "name": "Lied 4", "color": "#0074D9"},
+        *film_section("Vaterunser", "#FFDC00"),
+    ]
+    film_id = next((tid for tid, tpl in templates.items()
+                    if tpl.get('name') == 'Filmgottesdienst'), 'filmgottesdienst')
+    templates[film_id] = {
+        **templates.get(film_id, {}),
+        "name": "Filmgottesdienst",
+        "shows": [dict(item, index=i) for i, item in enumerate(film_shows)],
+    }
+    return jsonify(templates)
 
 @app.route('/api/church-year')
 @requires_auth
@@ -395,15 +436,31 @@ def save_service():
     last_section_name = ""
     title_placed = False
     abk_placed = False
+    explicit_title = any(item.get('type') == 'title' for item in planned_shows)
+    explicit_abk = any(item.get('type') == 'announcements' for item in planned_shows)
 
     for item in planned_shows:
+        if item.get('type') == 'title':
+            if title_id and not title_placed:
+                final_shows_array.append({"id": title_id, "type": "show"})
+                title_placed = True
+            elif title_info.get('mode') == 'none':
+                final_shows_array.append({"id": "show_placeholder", "name": "—", "type": "show_placeholder"})
+            continue
+        if item.get('type') == 'announcements':
+            if abk_id and not abk_placed:
+                final_shows_array.append({"id": abk_id, "type": "show"})
+                abk_placed = True
+            elif announcements.get('mode') == 'none':
+                final_shows_array.append({"id": "show_placeholder", "name": "—", "type": "show_placeholder"})
+            continue
         if item.get('type') == 'section':
             last_section_name = (item.get('name') or '').lower()
             final_shows_array.append(dict(item))
-            if title_id and not title_placed and 'intro' in last_section_name:
+            if title_id and not explicit_title and not title_placed and 'intro' in last_section_name:
                 final_shows_array.append({"id": title_id, "type": "show"})
                 title_placed = True
-            if abk_id and not abk_placed and 'abkündigung' in last_section_name:
+            if abk_id and not explicit_abk and not abk_placed and 'abkündigung' in last_section_name:
                 final_shows_array.append({"id": abk_id, "type": "show"})
                 abk_placed = True
             continue
@@ -441,6 +498,9 @@ def save_service():
     filepath = os.path.join(SERVICES_DIR, filename)
     with open(filepath, 'wb') as f:
         f.write(zip_buffer.getvalue())
+
+    if BETA_MODE:
+        return jsonify({"status": "success", "message": "Beta-Testprojekt lokal gespeichert."})
 
     try:
         subprocess.run(['git', 'add', f'services/{filename}'], cwd=REPO_DIR, check=True, capture_output=True)
