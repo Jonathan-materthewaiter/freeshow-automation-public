@@ -16,6 +16,7 @@ from backend.church_calendar import get_church_year_name, next_sunday, get_churc
 from backend.pdf_calendar import MAX_PDF_BYTES
 from backend.service_calendar import CalendarError, CalendarStore, next_events
 from backend.announcement_layout import paginate_lines
+from backend.service_builder import BuilderError, catalog, compile_blocks, resolve_blocks, standard_sections, validate_generation
 
 load_dotenv()
 
@@ -249,6 +250,13 @@ def login_post():
 def index():
     return send_from_directory(app.static_folder, 'index.html')
 
+
+@app.route('/baukasten')
+@app.route('/baukasten.html')
+@requires_auth
+def builder_page():
+    return send_from_directory(app.static_folder, 'baukasten.html')
+
 # ---------- Show-Generatoren ----------
 def build_title_show(title: str, subtitle: str):
     show_id = gen_uuid()
@@ -333,18 +341,10 @@ def get_songs():
 def get_templates():
     with open(PROJECTS_FILE, 'r', encoding='utf-8') as f:
         templates = json.load(f).get('projectTemplates', {})
-    standard = next((tpl for tpl in templates.values() if tpl.get('name') == 'Gottesdienst'), {})
-    standard_sections = {}
-    section_name = None
-    for item in standard.get('shows', []):
-        if item.get('type') == 'section':
-            section_name = item.get('name')
-            standard_sections[section_name] = []
-        if section_name:
-            standard_sections[section_name].append(item)
+    sections = standard_sections(templates)
 
     def film_section(name, color, optional=False):
-        blocks = standard_sections.get(name) or [
+        blocks = sections.get(name) or [
             {"type": "section", "name": name, "color": color},
             {"type": "show_placeholder", "name": "—"},
         ]
@@ -372,6 +372,34 @@ def get_templates():
         "shows": [dict(item, index=i) for i, item in enumerate(film_shows)],
     }
     return jsonify(templates)
+
+
+def builder_data():
+    with open(PROJECTS_FILE, encoding='utf-8') as file:
+        definitions = catalog(json.load(file).get('projectTemplates', {}))
+    with open(SONGS_FILE, encoding='utf-8') as file:
+        songs = json.load(file)
+    return definitions, songs
+
+
+@app.route('/api/baukasten/catalog')
+@requires_auth
+def builder_catalog():
+    definitions, songs = builder_data()
+    return jsonify({'blocks': list(definitions.values()), 'songs': songs})
+
+
+@app.route('/api/baukasten/compile', methods=['POST'])
+@requires_auth
+def builder_compile():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'message': 'Ungültiger Ablauf.'}), 400
+    try:
+        definitions, songs = builder_data()
+        return jsonify({'shows': compile_blocks(data.get('blocks'), definitions, songs)})
+    except BuilderError as exc:
+        return jsonify({'message': str(exc)}), 400
 
 @app.route('/api/church-year')
 @requires_auth
@@ -477,26 +505,49 @@ def api_help():
 @app.route('/api/save', methods=['POST'])
 @requires_auth
 def save_service():
-    data = request.json
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'status': 'error', 'message': 'Ungültige Gottesdienstdaten.'}), 400
     date_str = data.get('date', datetime.now().strftime('%Y-%m-%d'))
+    if not isinstance(date_str, str):
+        return jsonify({'status': 'error', 'message': 'Ungültiges Gottesdienstdatum.'}), 400
     safe_date = date_str.replace(' ', '_')
-    planned_shows = data.get('service_data', {}).get('shows', [])
+    service_data = data.get('service_data', {})
+    if not isinstance(service_data, dict):
+        return jsonify({'status': 'error', 'message': 'Ungültiger Gottesdienstablauf.'}), 400
+    planned_shows = service_data.get('shows', [])
     user = session.get('user', os.environ.get('APP_USER', 'unbekannt'))
-    template = data.get('template') or data.get('service_data', {}).get('name', 'Gottesdienst')
+    template = data.get('template') or service_data.get('name', 'Gottesdienst')
     title_info = data.get('title', {})
     announcements = data.get('announcements', {})
+    custom = 'builder' in data
+    if custom:
+        try:
+            if not isinstance(data['builder'], dict) or not isinstance(title_info, dict) or not isinstance(announcements, dict):
+                raise BuilderError('Ungültiger Baukasten-Entwurf.')
+            if not isinstance(date_str, str) or datetime.strptime(date_str, '%Y-%m-%d').date().isoformat() != date_str:
+                raise BuilderError('Ungültiges Gottesdienstdatum.')
+            if title_info.get('mode') not in ('auto', 'manual', 'none') or announcements.get('mode') not in ('auto', 'manual', 'none'):
+                raise BuilderError('Ungültiger Folienmodus.')
+            definitions, songs = builder_data()
+            compiled = compile_blocks(data['builder'].get('blocks'), definitions, songs)
+            planned_shows = resolve_blocks(compiled, data['builder'].get('selections', {}), songs, title_info['mode'], announcements['mode'])
+            validate_generation(planned_shows, title_info, announcements)
+            template = 'Sondergottesdienst'
+        except (BuilderError, ValueError) as exc:
+            return jsonify({'status': 'error', 'message': str(exc)}), 400
 
     extra_shows = {}
     final_shows_array = []
     title_id = None
     abk_id = None
 
-    if title_info.get('mode') != 'none' and title_info.get('title'):
+    if (not custom or any(item.get('type') == 'title' for item in planned_shows)) and title_info.get('mode') != 'none' and title_info.get('title'):
         sid, sobj = build_title_show(title_info['title'], title_info.get('subtitle', ''))
         extra_shows[sid] = sobj
         title_id = sid
 
-    if announcements.get('mode') != 'none' and announcements.get('terms'):
+    if (not custom or any(item.get('type') == 'announcements' for item in planned_shows)) and announcements.get('mode') != 'none' and announcements.get('terms'):
         terms = announcements['terms']
         header = "Nächster Gottesdienst" if len(terms) == 1 else "Nächste Gottesdienste"
         first_time = terms[0].get('time', '10:00')
@@ -512,34 +563,34 @@ def save_service():
 
     for item in planned_shows:
         if item.get('type') == 'title':
-            if title_id and not title_placed:
+            if title_id and (custom or not title_placed):
                 final_shows_array.append({"id": title_id, "type": "show"})
                 title_placed = True
-            elif title_info.get('mode') == 'none':
+            elif custom or title_info.get('mode') == 'none':
                 final_shows_array.append({"id": "show_placeholder", "name": "—", "type": "show_placeholder"})
             continue
         if item.get('type') == 'announcements':
-            if abk_id and not abk_placed:
+            if abk_id and (custom or not abk_placed):
                 final_shows_array.append({"id": abk_id, "type": "show"})
                 abk_placed = True
-            elif announcements.get('mode') == 'none':
+            elif custom or announcements.get('mode') == 'none':
                 final_shows_array.append({"id": "show_placeholder", "name": "—", "type": "show_placeholder"})
             continue
         if item.get('type') == 'section':
             last_section_name = (item.get('name') or '').lower()
             final_shows_array.append(dict(item))
-            if title_id and not explicit_title and not title_placed and 'intro' in last_section_name:
+            if not custom and title_id and not explicit_title and not title_placed and 'intro' in last_section_name:
                 final_shows_array.append({"id": title_id, "type": "show"})
                 title_placed = True
-            if abk_id and not explicit_abk and not abk_placed and 'abkündigung' in last_section_name:
+            if not custom and abk_id and not explicit_abk and not abk_placed and 'abkündigung' in last_section_name:
                 final_shows_array.append({"id": abk_id, "type": "show"})
                 abk_placed = True
             continue
         final_shows_array.append(dict(item))
 
-    if title_id and not title_placed:
+    if not custom and title_id and not title_placed:
         final_shows_array.insert(0, {"id": title_id, "type": "show"})
-    if abk_id and not abk_placed:
+    if not custom and abk_id and not abk_placed:
         final_shows_array.append({"id": abk_id, "type": "show"})
 
     for i, it in enumerate(final_shows_array):

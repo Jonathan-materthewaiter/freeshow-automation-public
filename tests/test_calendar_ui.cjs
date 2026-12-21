@@ -121,6 +121,7 @@ window.fetch = async (url, options = {}) => {
 };
 
 vm.runInContext(fs.readFileSync(path.join(frontend, 'calendar.js'), 'utf8'), context);
+vm.runInContext(fs.readFileSync(path.join(frontend, 'builder-session.js'), 'utf8'), context);
 for (const script of document.querySelectorAll('script:not([src])')) vm.runInContext(script.textContent, context);
 
 async function run() {
