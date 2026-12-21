@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend import server
+from backend.announcement_layout import ROWS_PER_SLIDE, TEXT_WIDTH, text_measure
 from backend.church_calendar import compute_easter, get_church_year_for_date, get_church_year_name
 from backend.pdf_calendar import MAX_PDF_BYTES, _events_from_cells
 from backend.service_calendar import CalendarStore, next_events
@@ -237,11 +238,45 @@ class CalendarTests(unittest.TestCase):
             self.assertEqual('evangelium-show' in labels, 'Evangelium' not in excluded)
             self.assertNotIn('Glaubensbekenntnis', labels)
             announcement = next(sh for sh in project['shows'].values() if sh['name'].startswith('Abkündigungen'))
-            slide_lines = next(iter(announcement['slides'].values()))['items'][0]['lines']
+            slide_lines = [line for slide in announcement['slides'].values() for line in slide['items'][0]['lines']]
             self.assertIn('17:30', ''.join(part['value'] for line in slide_lines for part in line['text']))
         disabled = self.export(film, title_mode='none', abk_mode='none')
         self.assertEqual(disabled['project']['shows'][0]['type'], 'show_placeholder')
         self.assertEqual(disabled['shows'], {})
+
+    def assert_announcement_layout(self, announcement, terms):
+        layout = announcement['layouts'][announcement['settings']['activeLayout']]
+        slide_ids = [item['id'] for item in layout['slides']]
+        self.assertEqual(slide_ids, list(announcement['slides']))
+        measure = text_measure()
+        fragments = []
+        for slide_id in slide_ids:
+            body, header, title = announcement['slides'][slide_id]['items']
+            self.assertEqual(body['style'], 'top:313.79px;left:50.00px;height:733.21px;width:1820.00px;')
+            self.assertEqual(len(header['lines']), 1)
+            self.assertIn('font-size:105px;', header['lines'][0]['text'][0]['style'])
+            self.assertIn('font-size:150px;', title['lines'][0]['text'][0]['style'])
+            self.assertLessEqual(len(body['lines']), ROWS_PER_SLIDE)
+            for line in body['lines']:
+                value = ''.join(part['value'] for part in line['text'])
+                self.assertLessEqual(measure(value), TEXT_WIDTH + .01)
+                self.assertTrue(all('font-size:105px;' in part['style'] for part in line['text']))
+                fragments.append(value)
+        expected = ''.join(f"{term['date']} {term['title']} um {term['time']} {server.LOCATION_PREP.get(term['location'], 'in')} {term['location']}" for term in terms)
+        self.assertEqual(''.join(fragments), expected)
+
+    def test_announcements_fit_without_reducing_font_size(self):
+        short = {'date': '1.1', 'title': 'A', 'time': '9:00', 'location': 'B'}
+        for count in (1, ROWS_PER_SLIDE, ROWS_PER_SLIDE + 1):
+            terms = [dict(short) for _ in range(count)]
+            _, show = server.build_announcements_show(terms, 'Nächste Gottesdienste', '2027-01-01', '09:00')
+            self.assertEqual(len(show['slides']), (count + ROWS_PER_SLIDE - 1) // ROWS_PER_SLIDE)
+            self.assert_announcement_layout(show, terms)
+        terms = [dict(short, title='Ein Gottesdienst mit einem sehr langen Titel und vielen zusätzlichen Worten ' * 8),
+                 dict(short, title='W' * 220)]
+        _, show = server.build_announcements_show(terms, 'Nächste Gottesdienste', '2027-01-01', '09:00')
+        self.assertGreater(len(show['slides']), 2)
+        self.assert_announcement_layout(show, terms)
 
     @unittest.skipUnless(os.environ.get('FREESHOW_TEST_PDF'), 'Public example PDF path not provided')
     def test_public_example_pdf_real_ocr(self):
@@ -281,10 +316,8 @@ class CalendarTests(unittest.TestCase):
         film = self.client.get('/api/templates').json['filmgottesdienst']['shows']
         project = self.export(film, terms=terms)
         announcements = next(show for show in project['shows'].values() if show['name'].startswith('Abkündigungen'))
-        lines = [line for slide in announcements['slides'].values() for line in slide['items'][0]['lines']]
-        self.assertEqual(len(lines), 8)
-        self.assertEqual([line['text'][0]['value'] for line in lines], [term['date'] for term in terms])
-        self.assertEqual([line['text'][2]['value'].strip() for line in lines], [term['time'] for term in terms])
+        self.assertGreater(len(announcements['slides']), 1)
+        self.assert_announcement_layout(announcements, terms)
 
 
 if __name__ == '__main__':

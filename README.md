@@ -254,6 +254,8 @@ Der Kalenderzustand liegt standardmäßig unter `services/calendar/` (alternativ
 
 Automatische Abkündigungen berücksichtigen den ausgewählten Gottesdienst und alle weiteren bestätigten Termine bis einschließlich des nächsten Sonntags. Gleichzeitig stattfindende Gottesdienste an anderen Orten bleiben enthalten. Eigene Änderungen an den Abkündigungen werden nur mit der Schaltfläche „Kalendervorschläge übernehmen“ durch neue Vorschläge ersetzt.
 
+Längere Terminlisten werden innerhalb desselben Abkündigungsblocks anhand der verfügbaren Textfläche auf mehrere Folien umbrochen. Schriftgrößen, Farben und Überschriften bleiben erhalten. Die Berechnung verwendet Schriftmetriken mit einem Sicherheitsabstand; die tatsächliche Darstellung ist beim FreeShow-Import zu prüfen.
+
 ### Lokale Tests
 
 Python-Tests mit synthetischen Testdaten ausführen:

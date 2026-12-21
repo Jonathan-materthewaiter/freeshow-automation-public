@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 from backend.church_calendar import get_church_year_name, next_sunday, get_church_year_for_date
 from backend.pdf_calendar import MAX_PDF_BYTES
 from backend.service_calendar import CalendarError, CalendarStore, next_events
+from backend.announcement_layout import paginate_lines
 
 load_dotenv()
 
@@ -277,7 +278,6 @@ def build_title_show(title: str, subtitle: str):
 
 def build_announcements_show(terms: list, header: str, service_date: str, service_time: str):
     show_id = gen_uuid()
-    slide_id = gen_id()
     layout_id = gen_id()
     lines = []
     for t in terms:
@@ -290,25 +290,29 @@ def build_announcements_show(terms: list, header: str, service_date: str, servic
             {"style": "font-family:'Trebuchet MS';font-size:105px;color:#0074D9;", "value": t["location"]}
         ]
         lines.append({"align": "", "text": text_parts})
+    slides = {}
+    layout_slides = []
+    for page in paginate_lines(lines):
+        slide_id = gen_id()
+        slides[slide_id] = {
+            "group": "Vers", "color": "#5825f5", "settings": {}, "notes": "", "globalGroup": "verse",
+            "items": [
+                {"style": "top:313.79px;left:50.00px;height:733.21px;width:1820.00px;", "type": "text", "align": "", "auto": False, "lines": page},
+                {"style": "top:178.08px;left:50.00px;height:120.00px;width:1820.00px;", "type": "text", "align": "", "auto": False,
+                 "lines": [{"align": "", "text": [{"style": "font-family:'Trebuchet MS';font-size:105px;", "value": header}]}]},
+                {"style": "top:26.27px;left:50.00px;height:138.73px;width:1820.00px;", "type": "text", "align": "", "auto": False,
+                 "lines": [{"align": "", "text": [{"style": "font-family:'Trebuchet MS';font-size:150px;text-decoration:underline;color:#FFDC00;", "value": "Abkündigungen"}]}]}
+            ]
+        }
+        layout_slides.append({"id": slide_id})
     return show_id, {
         "name": f"Abkündigungen {service_date} {service_time}",
         "private": False, "category": "964a17bfb50",
         "settings": {"activeLayout": layout_id, "template": None},
         "timestamps": {"created": int(time.time()*1000), "modified": int(time.time()*1000), "used": None},
         "quickAccess": {}, "meta": {},
-        "slides": {
-            slide_id: {
-                "group": "Vers", "color": "#5825f5", "settings": {}, "notes": "", "globalGroup": "verse",
-                "items": [
-                    {"style": "top:313.79px;left:50.00px;height:733.21px;width:1820.00px;", "type": "text", "align": "", "auto": False, "lines": lines},
-                    {"style": "top:178.08px;left:50.00px;height:120.00px;width:1820.00px;", "type": "text", "align": "", "auto": False,
-                     "lines": [{"align": "", "text": [{"style": "font-family:'Trebuchet MS';font-size:105px;", "value": header}]}]},
-                    {"style": "top:26.27px;left:50.00px;height:138.73px;width:1820.00px;", "type": "text", "align": "", "auto": False,
-                     "lines": [{"align": "", "text": [{"style": "font-family:'Trebuchet MS';font-size:150px;text-decoration:underline;color:#FFDC00;", "value": "Abkündigungen"}]}]}
-                ]
-            }
-        },
-        "layouts": {layout_id: {"name": "Standard", "notes": "", "slides": [{"id": slide_id}]}},
+        "slides": slides,
+        "layouts": {layout_id: {"name": "Standard", "notes": "", "slides": layout_slides}},
         "media": {}
     }
 
