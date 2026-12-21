@@ -451,6 +451,8 @@ def save_service():
             if abk_id and not abk_placed:
                 final_shows_array.append({"id": abk_id, "type": "show"})
                 abk_placed = True
+            elif announcements.get('mode') == 'none':
+                final_shows_array.append({"id": "show_placeholder", "name": "—", "type": "show_placeholder"})
             continue
         if item.get('type') == 'section':
             last_section_name = (item.get('name') or '').lower()
