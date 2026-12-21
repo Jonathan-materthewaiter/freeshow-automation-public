@@ -1,7 +1,8 @@
 /* Playwright end-to-end test using the real Flask routes and synthetic, temporary data. */
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { spawn, execFileSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
+const { readFileSync } = require('node:fs');
 const { chromium } = require('playwright');
 const project = path.resolve(__dirname, '..');
 
@@ -135,8 +136,7 @@ async function run() {
         async function exportProject() {
             const exported=page.waitForResponse(response=>response.url().endsWith('/api/save'));
             await page.locator('#saveBtn').click();assert.equal((await exported).status(),200);
-            const output=execFileSync(python,['-c','import json,zipfile,sys; print(json.dumps(json.loads(zipfile.ZipFile(sys.argv[1]).read("project.json"))))',path.join(temporary,'exports','2026-12-24.project')],{encoding:'utf8'});
-            return JSON.parse(output);
+            return JSON.parse(readFileSync(path.join(temporary,'exports','2026-12-24.project'),'utf8'));
         }
         const projectData=await exportProject();const ids=projectData.project.shows.map(show=>show.id);
         assert(ids.includes('song-a')&&ids.includes('song-b'));

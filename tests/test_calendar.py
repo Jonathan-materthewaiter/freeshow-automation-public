@@ -5,7 +5,6 @@ import tempfile
 import threading
 import time
 import unittest
-import zipfile
 from datetime import date
 from pathlib import Path
 from unittest.mock import patch
@@ -194,8 +193,7 @@ class CalendarTests(unittest.TestCase):
                 'announcements': {'mode': abk_mode, 'terms': terms}, 'service_data': {'shows': shows}}
         with patch.object(server.subprocess, 'run', side_effect=AssertionError('Git must not run in beta')):
             self.assertEqual(self.client.post('/api/save', json=data).status_code, 200)
-        with zipfile.ZipFile(self.root / 'exports' / '2026-12-24.project') as archive:
-            return json.loads(archive.read('project.json'))
+        return json.loads((self.root / 'exports' / '2026-12-24.project').read_text(encoding='utf-8'))
 
     def test_standard_and_film_exports(self):
         templates = self.client.get('/api/templates').json

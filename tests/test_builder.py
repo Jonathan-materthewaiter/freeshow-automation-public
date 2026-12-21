@@ -1,7 +1,6 @@
 import json
 import tempfile
 import unittest
-import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -42,8 +41,7 @@ class BuilderTests(unittest.TestCase):
         with patch.object(server.subprocess, 'run', side_effect=AssertionError('Git must not run')):
             response = self.client.post('/api/save', json=payload)
         self.assertEqual(response.status_code, 200, response.json)
-        with zipfile.ZipFile(self.root / 'exports' / '2026-12-24.project') as archive:
-            project = json.loads(archive.read('project.json'))
+        project = json.loads((self.root / 'exports' / '2026-12-24.project').read_text(encoding='utf-8'))
         self.assertEqual([item['index'] for item in project['project']['shows']], list(range(len(project['project']['shows']))))
         self.assertFalse(any('builder_slot' in item or 'builder_id' in item for item in project['project']['shows']))
         self.assertFalse(any(item.get('id') == 'forged-show' for item in project['project']['shows']))
