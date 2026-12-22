@@ -47,17 +47,17 @@ def refresh_cache(source, cache, environment, locations=None, progress=None):
     else:
         repository = cache / 'git-cache.git'
         if not repository.exists():
-            subprocess.run(['git','init','--bare',str(repository)],check=True,capture_output=True)
+            subprocess.run(['git','init','--bare',str(repository)],check=True,capture_output=True,creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         ssh = ['ssh','-i',str(Path(source['identity_file']).expanduser()),'-o','IdentitiesOnly=yes','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes']
         env = (git_environment(source['identity_file'], source['known_hosts_file']) if source.get('known_hosts_file') else
                {**os.environ,'GIT_SSH_COMMAND':shlex.join(ssh),'GIT_TERMINAL_PROMPT':'0'})
-        subprocess.run(['git','--git-dir',str(repository),'fetch','--depth=1',source['git_url'],source.get('ref','refs/heads/main')],check=True,capture_output=True,env=env,timeout=60)
-        commit = subprocess.check_output(['git','--git-dir',str(repository),'rev-parse','FETCH_HEAD'],text=True).strip()
+        subprocess.run(['git','--git-dir',str(repository),'fetch','--depth=1',source['git_url'],source.get('ref','refs/heads/main')],check=True,capture_output=True,env=env,timeout=60,creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        commit = subprocess.check_output(['git','--git-dir',str(repository),'rev-parse','FETCH_HEAD'],text=True,creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).strip()
         prefix = source.get('manifest_directory','services/versioned')
         def read(name):
             safe_path(cache,name)
             relative = name if prefix == '.' else f'{prefix}/{name}'
-            return subprocess.check_output(['git','--git-dir',str(repository),'show',f'{commit}:{relative}'],timeout=20)
+            return subprocess.check_output(['git','--git-dir',str(repository),'show',f'{commit}:{relative}'],timeout=20,creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     manifest = json.loads(read('manifest.json'))
     if manifest['environment'] != environment or manifest['schema']!=1:
         raise ValueError('Falsche Umgebung oder Manifestversion')

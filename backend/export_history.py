@@ -1,5 +1,4 @@
 """Research-only immutable project export and approved-event manifest."""
-import fcntl
 import hashlib
 import json
 import os
@@ -49,6 +48,7 @@ def event_metadata(event):
 
 def publish(root, environment, event, project, approved=False):
     """Publish an approved, immutable revision, leaving legacy exports untouched."""
+    import fcntl  # Server-side lock; Windows clients only use the shared read/JSON helpers.
     if approved is not True or environment not in ('beta', 'production'):
         raise ValueError('Explizite Freigabe und Umgebung erforderlich')
     event = event_metadata(event)
