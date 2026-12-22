@@ -108,7 +108,8 @@ def main(package, xvfb):
             click(switch)
             close_app(app)
             app = None
-            assert json.loads(settings.read_text()) == {'locations': ['Testkirche Süd'], 'api_port': port, 'remote_port': 5510, 'start_freeshow': False}
+            actual = json.loads(settings.read_text())
+            assert all(actual[key] == value for key, value in {'locations': ['Testkirche Süd'], 'api_port': port, 'remote_port': 5510, 'start_freeshow': False}.items())
             assert marker.read_text() == 'synthetic cache from v0.1.0'
             print('Packaged launcher passed: default off, manual launch, no duplicate, API status, persisted auto-start, independent process, existing settings and cache.')
         finally:

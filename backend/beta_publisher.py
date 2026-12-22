@@ -1,6 +1,5 @@
 """Publish explicitly approved Beta exports to an isolated, dedicated data repository."""
 import fcntl
-import json
 import os
 import subprocess
 import tempfile

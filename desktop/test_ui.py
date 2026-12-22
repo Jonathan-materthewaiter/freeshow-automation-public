@@ -2,6 +2,7 @@
 import ctypes as C
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -109,13 +110,14 @@ if __name__ == '__main__':
     click(row)
     password = find('password text')
     assert password.set_text_contents(os.environ['FREESHOW_TEST_PASSWORD'])
-    click(find('button', 'In FreeShow öffnen'))
+    assert find('button', 'In FreeShow öffnen').do_action(0)
     find('label', 'Gottesdienst in FreeShow geöffnet')
-    click(find('button', 'In FreeShow öffnen'))
+    assert find('button', 'In FreeShow öffnen').do_action(0)
     find('label', 'Bereits vorhanden')
     print('Offline opening and repeated import through the packaged window passed', flush=True)
     click(find('check box', 'Remote mit Passwort aktiviert'))
-    combo = find('combo box')
+    combo = until(lambda: next((node for node in walk(find('frame', 'FreeShow Sync')) if node.get_role_name() == 'combo box'
+                               and re.search(r'\b\d+\.\d+\.\d+\.\d+\b', node.get_name())), None))
     name = combo.get_name()
     assert ' · ' in name, 'Test requires an available selected LAN interface'
     address = name.split(' · ')[-1]
