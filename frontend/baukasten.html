@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gottesdienst-Baukasten · FreeShow Planer</title>
+    <link rel="stylesheet" href="/baukasten.css">
+</head>
+<body>
+    <header class="builder-header">
+        <div class="brand">⛪ FreeShow Planer</div>
+        <div class="actions">
+            <button type="button" class="secondary" id="builderCancel">Abbrechen</button>
+            <button type="button" class="primary" id="builderApply" disabled>Ablauf übernehmen</button>
+        </div>
+    </header>
+    <main class="builder-main">
+        <h1>🧩 Gottesdienst-Baukasten</h1>
+        <div class="builder-layout">
+            <section class="panel library-panel" aria-labelledby="libraryHeading">
+                <h2 id="libraryHeading">Bausteine</h2>
+                <p class="hint">Antippen oder anklicken zum Hinzufügen.</p>
+                <div id="blockLibrary" class="library"></div>
+            </section>
+            <section class="panel flow-panel" aria-labelledby="flowHeading">
+                <div class="flow-heading"><h2 id="flowHeading">Dein Ablauf</h2><button id="builderUndo" class="secondary" type="button" disabled>↶ Rückgängig</button></div>
+                <p class="hint">Am Griff ziehen oder mit den Pfeilen verschieben.</p>
+                <ol id="builderFlow" class="flow"></ol>
+                <p class="hint" id="builderEmpty" hidden>Füge einen Baustein aus der Bibliothek hinzu.</p>
+                <p id="builderStatus" role="status" aria-live="polite"></p>
+            </section>
+        </div>
+    </main>
+    <script src="/builder-session.js"></script>
+    <script src="/baukasten.js"></script>
+</body>
+</html>

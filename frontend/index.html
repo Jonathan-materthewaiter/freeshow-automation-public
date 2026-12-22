@@ -14,6 +14,7 @@
     <span class="font-bold text-slate-600 text-sm">⛪ FreeShow Planer</span>
     <div class="flex flex-wrap gap-2 items-center">
         <button id="calendarOpenBtn" type="button" class="bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-sm font-bold py-2 px-4 rounded-lg">📅 Kalender</button>
+        <button id="builderOpenBtn" type="button" class="bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-sm font-bold py-2 px-4 rounded-lg">🧩 Baukasten</button>
         <button id="helpBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold py-2 px-4 rounded-lg shadow">❓ Hilfe</button>
         <button id="logoutBtn" class="bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm font-bold py-2 px-4 rounded-lg shadow">🚪 Abmelden</button>
         <span id="whoAmI" class="text-sm text-slate-500 self-center font-medium"></span>
@@ -102,7 +103,7 @@
     </dialog>
 
     <!-- 2) Titelfolie -->
-    <div class="bg-white rounded-xl shadow-lg border border-slate-200 p-6">
+    <div id="titleCard" class="bg-white rounded-xl shadow-lg border border-slate-200 p-6">
         <h2 class="text-lg font-bold text-slate-700 mb-3">🎬 Titelfolie</h2>
         <div class="flex gap-4 mb-4">
             <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="titleMode" value="none" class="w-4 h-4 accent-indigo-600"><span class="text-sm">Keine</span></label>
@@ -122,7 +123,7 @@
     </div>
 
     <!-- 3) Abkündigungen -->
-    <div class="bg-white rounded-xl shadow-lg border border-slate-200 p-6">
+    <div id="abkCard" class="bg-white rounded-xl shadow-lg border border-slate-200 p-6">
         <h2 class="text-lg font-bold text-slate-700 mb-3">📢 Abkündigungen</h2>
         <div class="flex gap-4 mb-4">
             <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="abkMode" value="none" class="w-4 h-4 accent-indigo-600"><span class="text-sm">Keine</span></label>
@@ -150,7 +151,10 @@
 
     <!-- 4) Ablauf & Lieder -->
     <div class="bg-white rounded-xl shadow-lg border border-slate-200 p-6">
-        <h2 class="text-lg font-bold text-slate-700 mb-3">🎵 Ablauf & Lieder</h2>
+        <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+            <h2 class="text-lg font-bold text-slate-700">🎵 Ablauf & Lieder</h2>
+            <button type="button" id="builderEditBtn" class="hidden text-sm font-semibold text-indigo-700 hover:underline">Ablauf bearbeiten</button>
+        </div>
         <div id="serviceBuilder" class="space-y-3">
             <p class="text-slate-400 text-center py-8">Wähle eine Vorlage.</p>
         </div>
@@ -167,6 +171,7 @@
 </div>
 
 <script src="/calendar.js"></script>
+<script src="/builder-session.js"></script>
 <script>
     const LOCATIONS = ["Martin-Luther Haus", "Neuhof", "Netze", "Graste", "Kloster-Kirche", "Mathegottesdienst"];
     const LOCATION_PREP = {
@@ -187,6 +192,13 @@
     let optionalSections = {};
     let betaMode = false;
     let abkDirty = false, abkEditVersion = 0, abkRequestVersion = 0, abkPending = false;
+    let builderDraft = builderSession.read('builder');
+    const savedPlanner = builderSession.read('planner');
+    let templateSelections = savedPlanner?.templateSelections || {};
+    let templateOptional = savedPlanner?.templateOptional || {};
+    let plannerReady = false;
+    const isCustom = () => currentTemplateId === builderSession.customId;
+    const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
     function saveButtonLabel() {
         return betaMode ? '💾 Testprojekt speichern' : '💾 Speichern & zu GitHub senden';
     }
@@ -203,7 +215,7 @@
     refreshLocations();
 
     document.getElementById('serviceDate').valueAsDate = new Date();
-    (async () => { await Promise.all([loadData(), serviceCalendar.init(onCalendarChange)]); await onDateChange(); })();
+    (async () => { await Promise.all([loadData(), serviceCalendar.init(onCalendarChange)]); await restorePlanner(); plannerReady = true; })();
     (async () => {
         try {
             const r = await fetch('/api/me');
@@ -215,6 +227,77 @@
     })();
 
     function getRadio(name) { return document.querySelector(`input[name="${name}"]:checked`).value; }
+    function currentTerms() {
+        return [...document.querySelectorAll('#abkTerms > div')].map(row => ({
+            date: row.querySelector('.abk-date').value, title: row.querySelector('.abk-title').value,
+            time: row.querySelector('.abk-time').value, location: row.querySelector('.abk-loc').value,
+        }));
+    }
+    function rememberCurrentSelections() {
+        if (!currentTemplateId) return;
+        if (isCustom() && builderDraft) {
+            builderDraft.selections ||= {};
+            for (const item of currentStructure) {
+                if (item.type === 'placeholder' && item.builder_slot) {
+                    builderDraft.selections[item.builder_slot] = document.getElementById(item.pid)?.value || '';
+                }
+            }
+            builderSession.write('builder', builderDraft);
+        } else {
+            templateSelections[currentTemplateId] = getSelections();
+            templateOptional[currentTemplateId] = {...optionalSections};
+        }
+    }
+    function savePlanner() {
+        if (!plannerReady) return;
+        rememberCurrentSelections();
+        builderSession.write('planner', {
+            templateId: currentTemplateId, templateSelections, templateOptional,
+            date: document.getElementById('serviceDate').value, eventId: document.getElementById('plannedService').value,
+            titleMode: getRadio('titleMode'), titleMain: document.getElementById('titleMain').value, titleSub: document.getElementById('titleSub').value,
+            abkMode: getRadio('abkMode'), abkDirty, terms: currentTerms(),
+            defaultTime: document.getElementById('abkDefaultTime').value, defaultLocation: document.getElementById('abkDefaultLocation').value,
+        });
+    }
+    function openBuilder() {
+        if (!plannerReady) return;
+        try { savePlanner(); window.location.assign('/baukasten'); }
+        catch { alert('Der Entwurf konnte nicht zwischengespeichert werden.'); }
+    }
+    document.getElementById('builderOpenBtn').addEventListener('click', openBuilder);
+    document.getElementById('builderEditBtn').addEventListener('click', openBuilder);
+    document.addEventListener('input', () => { if (plannerReady) savePlanner(); });
+    document.addEventListener('change', () => { if (plannerReady) savePlanner(); });
+    window.addEventListener('pagehide', () => { if (plannerReady) savePlanner(); });
+    async function restorePlanner() {
+        const draft = savedPlanner;
+        if (draft) {
+            if (typeof draft.date === 'string') document.getElementById('serviceDate').value = draft.date;
+            for (const mode of ['titleMode', 'abkMode']) {
+                const radio = [...document.querySelectorAll(`input[name="${mode}"]`)].find(item => item.value === draft[mode]);
+                if (radio) radio.checked = true;
+            }
+            document.getElementById('titleFields').classList.toggle('hidden', getRadio('titleMode') === 'none');
+            document.getElementById('abkFields').classList.toggle('hidden', getRadio('abkMode') === 'none');
+            document.getElementById('abkRefreshBtn').classList.toggle('hidden', getRadio('abkMode') !== 'auto');
+            if (draft.defaultTime) document.getElementById('abkDefaultTime').value = draft.defaultTime;
+            if (draft.defaultLocation) {
+                const select = document.getElementById('abkDefaultLocation');
+                if (![...select.options].some(option => option.value === draft.defaultLocation)) select.add(new Option(draft.defaultLocation, draft.defaultLocation));
+                select.value = draft.defaultLocation;
+            }
+            abkRequestVersion++;
+            abkDirty = !!draft.abkDirty;
+            document.getElementById('abkTerms').replaceChildren();
+            for (const term of draft.terms || []) addAbkTerm(term.date, term.title, term.time, term.location);
+            serviceCalendar.refreshSelection(document.getElementById('serviceDate').value);
+            if (draft.eventId && [...document.getElementById('plannedService').options].some(option => option.value === draft.eventId)) document.getElementById('plannedService').value = draft.eventId;
+            if (draft.templateId && templates[draft.templateId]) selectTemplate(draft.templateId);
+        }
+        await onDateChange();
+        if (draft?.titleMain !== undefined) document.getElementById('titleMain').value = draft.titleMain;
+        if (draft?.titleSub !== undefined) document.getElementById('titleSub').value = draft.titleSub;
+    }
     function getPreposition(loc) { return LOCATION_PREP[loc] || "in"; }
     function buildSubtitle(dFmt, loc) {
         if (loc === "Mathegottesdienst") return `${dFmt} Mathegottesdienst`;
@@ -325,22 +408,40 @@
             const [sRes, tRes] = await Promise.all([fetch('/api/songs'), fetch('/api/templates')]);
             songs = await sRes.json();
             templates = await tRes.json();
+            if (builderDraft?.blocks) {
+                const response = await fetch('/api/baukasten/compile', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({blocks: builderDraft.blocks}) });
+                const result = await response.json();
+                if (response.ok) templates[builderSession.customId] = { name: 'Sondergottesdienst (Baukasten)', shows: result.shows };
+                else alert(result.message || 'Der Baukasten-Entwurf konnte nicht geladen werden.');
+            }
             const sel = document.getElementById('templateSelect');
-            sel.innerHTML = '<option value="">-- Vorlage wählen --</option>';
-            for (const [id, t] of Object.entries(templates)) sel.innerHTML += `<option value="${id}">${t.name}</option>`;
+            sel.replaceChildren(new Option('-- Vorlage wählen --', ''));
+            for (const [id, t] of Object.entries(templates)) sel.add(new Option(t.name, id));
         } catch (e) { alert("Fehler beim Laden."); }
     }
 
-    document.getElementById('templateSelect').addEventListener('change', (e) => {
-        currentTemplateId = e.target.value || null;
-        optionalSections = {};
+    function selectTemplate(id) {
+        currentTemplateId = id || null;
+        document.getElementById('templateSelect').value = currentTemplateId || '';
+        optionalSections = {...(templateOptional[currentTemplateId] || {})};
+        document.getElementById('builderEditBtn').classList.toggle('hidden', !isCustom());
+        const shows = templates[currentTemplateId]?.shows || [];
+        document.getElementById('titleCard').classList.toggle('hidden', isCustom() && !shows.some(item => item.type === 'title'));
+        document.getElementById('abkCard').classList.toggle('hidden', isCustom() && !shows.some(item => item.type === 'announcements'));
         if (!currentTemplateId) {
             document.getElementById('serviceBuilder').innerHTML = '<p class="text-slate-400 text-center py-8">Wähle eine Vorlage.</p>';
+            currentStructure = [];
             document.getElementById('saveBtn').disabled = true;
             return;
         }
-        buildService((templates[currentTemplateId] && templates[currentTemplateId].shows) || []);
+        buildService(shows);
+        restoreCurrentSelections();
         document.getElementById('saveBtn').disabled = currentStructure.length === 0;
+    }
+    document.getElementById('templateSelect').addEventListener('change', (e) => {
+        const id = e.target.value;
+        rememberCurrentSelections();
+        selectTemplate(id);
     });
     document.getElementById('serviceBuilder').addEventListener('change', (e) => {
         const group = e.target.dataset.optionalGroup;
@@ -362,14 +463,25 @@
     }
     function refreshBuilder() {
         if (!currentTemplateId) return;
-        const sel = getSelections();
+        rememberCurrentSelections();
         buildService((templates[currentTemplateId] && templates[currentTemplateId].shows) || []);
-        restoreSelections(sel);
+        restoreCurrentSelections();
+    }
+    function restoreCurrentSelections() {
+        if (!isCustom()) { restoreSelections(templateSelections[currentTemplateId] || {}); return; }
+        const values = {};
+        for (const item of currentStructure) {
+            if (item.type === 'placeholder' && item.builder_slot) {
+                values[item.pid] = builderDraft?.selections?.[item.builder_slot] ?? item.default_show ?? '';
+            }
+        }
+        restoreSelections(values);
     }
 
     function sectionHeading(name, color, optionalGroup) {
-        const checkbox = optionalGroup ? `<input type="checkbox" data-optional-group="${optionalGroup}" aria-label="${name} einbeziehen" class="ml-3 h-4 w-4 accent-indigo-600 cursor-pointer" ${optionalSections[optionalGroup] !== false ? 'checked' : ''}>` : '';
-        return `<div class="flex items-center mt-4 mb-2"><div class="h-3 w-3 rounded-full mr-2" style="background:${color||'#64748b'}"></div><h3 class="font-bold text-slate-700 text-sm">${name||'Unbenannt'}</h3>${checkbox}</div>`;
+        const checkbox = optionalGroup ? `<input type="checkbox" data-optional-group="${escapeHtml(optionalGroup)}" aria-label="${escapeHtml(name)} einbeziehen" class="ml-3 h-4 w-4 accent-indigo-600 cursor-pointer" ${optionalSections[optionalGroup] !== false ? 'checked' : ''}>` : '';
+        const safeColor = /^#[0-9a-f]{3,8}$/i.test(color || '') ? color : '#64748b';
+        return `<div class="flex items-center mt-4 mb-2"><div class="h-3 w-3 rounded-full mr-2" style="background:${safeColor}"></div><h3 class="font-bold text-slate-700 text-sm">${escapeHtml(name||'Unbenannt')}</h3>${checkbox}</div>`;
     }
 
     function buildService(shows) {
@@ -393,13 +505,13 @@
             const manualSlidePlaceholder = isGeneratedSlide && (item.type === 'title' ? titleMode : abkMode) === 'none';
             if (isGeneratedSlide && !manualSlidePlaceholder) {
                 const label = item.type === 'title' ? 'Titelfolie' : 'Abkündigungen';
-                container.innerHTML += sectionHeading(label, item.color);
+                container.insertAdjacentHTML('beforeend', sectionHeading(label, item.color));
                 currentStructure.push({...item});
                 return;
             }
             if (item.type === 'section') {
                 curSection = (item.name || '').toLowerCase();
-                container.innerHTML += sectionHeading(item.name, item.color, item.optional_group);
+                container.insertAdjacentHTML('beforeend', sectionHeading(item.name, item.color, item.optional_group));
                 currentStructure.push({ type: 'section', index: item.index, name: item.name, color: item.color, notes: item.notes || '', optional_group: item.optional_group });
                 return;
             }
@@ -407,19 +519,21 @@
                 const isIntro = curSection.includes('intro');
                 const isAbk = curSection.includes('abkündigung');
                 // Doppelbelegung verhindern: ausblenden, wenn App-Folie aktiv
-                if (!manualSlidePlaceholder && isIntro && titleMode !== 'none') return;
-                if (!manualSlidePlaceholder && isAbk && abkMode !== 'none') return;
+                if (!item.builder_id && !manualSlidePlaceholder && isIntro && titleMode !== 'none') return;
+                if (!item.builder_id && !manualSlidePlaceholder && isAbk && abkMode !== 'none') return;
 
                 const placeholderText = manualSlidePlaceholder ? '-- Folie auswählen --' : '-- Lied auswählen --';
                 let opts = `<option value="">${placeholderText}</option>`;
-                songs.forEach(s => { opts += `<option value="${s.id}">${s.title}</option>`; });
-                const pid = `ph_${item.index}`;
-                if (item.color) container.innerHTML += sectionHeading(item.name, item.color);
+                songs.forEach(s => { opts += `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)}</option>`; });
+                if (item.default_show && !songs.some(s => s.id === item.default_show)) opts += `<option value="${escapeHtml(item.default_show)}">Vorlagenfolie</option>`;
+                const pid = `ph_${item.builder_slot || item.index}`;
+                if (item.color) container.insertAdjacentHTML('beforeend', sectionHeading(item.name, item.color));
                 const label = item.color ? '—' : (item.name || 'Lied');
-                container.innerHTML += `<div class="bg-slate-50 p-3 rounded border mb-2"><label for="${pid}" class="block text-xs font-semibold text-slate-500 mb-1">${label}</label><select id="${pid}" class="song-select w-full border rounded p-2 bg-white text-sm" data-index="${item.index}" aria-label="${manualSlidePlaceholder ? item.name + ' auswählen' : (item.name || 'Lied auswählen')}">${opts}</select></div>`;
-                currentStructure.push({ type: 'placeholder', index: item.index, pid, optional_group: item.optional_group });
+                container.insertAdjacentHTML('beforeend', `<div class="bg-slate-50 p-3 rounded border mb-2"><label for="${escapeHtml(pid)}" class="block text-xs font-semibold text-slate-500 mb-1">${escapeHtml(label)}</label><select id="${escapeHtml(pid)}" class="song-select w-full border rounded p-2 bg-white text-sm" data-index="${item.index}" aria-label="${escapeHtml(manualSlidePlaceholder ? item.name + ' auswählen' : (item.name || 'Lied auswählen'))}">${opts}</select></div>`);
+                currentStructure.push({ type: 'placeholder', index: item.index, pid, optional_group: item.optional_group, builder_slot: item.builder_slot, default_show: item.default_show });
                 return;
             }
+            if (item.builder_id) container.insertAdjacentHTML('beforeend', `<div class="bg-slate-50 p-2 rounded border mb-2 text-sm">${escapeHtml(item.name || songs.find(song => song.id === item.id)?.title || 'Vorhandene Show')}</div>`);
             currentStructure.push({...item});
         });
 
@@ -503,7 +617,8 @@
         try {
             const date = document.getElementById('serviceDate').value;
             if (!date) throw new Error('Bitte ein Gottesdienstdatum auswählen.');
-            if (getRadio('titleMode') === 'auto' && churchYearData?.title_date !== date) throw new Error('Bitte das Kirchenjahresdatum laden oder die Titelfolie manuell eingeben.');
+            const customShows = templates[currentTemplateId]?.shows || [];
+            if ((!isCustom() || customShows.some(item => item.type === 'title')) && getRadio('titleMode') === 'auto' && churchYearData?.title_date !== date) throw new Error('Bitte das Kirchenjahresdatum laden oder die Titelfolie manuell eingeben.');
             const payload = {
                 date,
                 template: (templates[currentTemplateId] && templates[currentTemplateId].name) || 'Gottesdienst',
@@ -514,7 +629,7 @@
                 },
                 announcements: {
                     mode: getRadio('abkMode'),
-                    terms: collectAbkTerms()
+                    terms: isCustom() && !customShows.some(item => item.type === 'announcements') ? [] : collectAbkTerms()
                 },
                 service_data: {
                     name: `Gottesdienst ${date}`,
@@ -523,6 +638,11 @@
                     created: Date.now(), modified: Date.now()
                 }
             };
+            if (isCustom()) {
+                rememberCurrentSelections();
+                const slots = new Set(customShows.filter(item => ['title','announcements','show_placeholder'].includes(item.type)).map(item => item.builder_slot));
+                payload.builder = { blocks: builderDraft.blocks, selections: Object.fromEntries(Object.entries(builderDraft.selections || {}).filter(([key]) => slots.has(key))) };
+            }
             const res = await fetch('/api/save', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -557,6 +677,7 @@
 <script>
   const helpModal = document.getElementById('helpModal');
   document.getElementById('logoutBtn').addEventListener('click', () => {
+    plannerReady = false;
     sessionStorage.clear();
     localStorage.clear();
     window.location.href = '/logout';
