@@ -76,8 +76,9 @@ class BuilderTests(unittest.TestCase):
         second = self.compile(reordered)
         self.assertEqual({row['builder_slot'] for row in first}, {row['builder_slot'] for row in second})
         project = self.export(reordered,selections)
-        self.assertEqual(self.labels(project),['Lied','song-b','Epistel / Lesung','reading-b','Testtitel','Intro','slide-b','Lied','song-a','Epistel / Lesung','reading-a','Freier Abschnitt','slide-a','slide-a','Abkündigungen 2026-12-24 10:00'])
+        self.assertEqual(self.labels(project),['Lied','song-b','Epistel / Lesung','reading-b','Titelfolie','Testtitel','Intro','slide-b','Lied','song-a','Epistel / Lesung','reading-a','Freier Abschnitt','slide-a','slide-a','Abkündigungen 2026-12-24 10:00'])
         self.assertEqual(len(project['shows']),2)
+        self.assertEqual(project['project']['shows'][4], {'type':'section','name':'Titelfolie','color':'#FF4136','notes':'','index':4})
 
     def test_explicit_title_and_announcements_only(self):
         song = block('song','s')
@@ -88,11 +89,18 @@ class BuilderTests(unittest.TestCase):
                 project=self.export(blocks,{'s_1':'song-a'})
                 self.assertEqual(len(project['shows']),expected)
                 self.assertIn('song-a',self.labels(project))
+                self.assertEqual(self.labels(project).count('Titelfolie'), int(title in blocks))
+                if title in blocks:
+                    self.assertEqual(self.labels(project)[:2], ['Titelfolie','Testtitel'])
         manual=self.export([abk,song,title],{'a_0':'slide-a','s_1':'song-a','t_0':'slide-b'},title='none',announcements='none')
         self.assertEqual(self.labels(manual),['slide-a','Lied','song-a','slide-b'])
         self.assertEqual(manual['shows'],{})
         repeated=self.export([title,song,block('title','t2'),abk,block('announcements','a2')],{'s_1':'song-a'})
         self.assertEqual(self.labels(repeated).count('Testtitel'),2)
+        self.assertEqual(self.labels(repeated).count('Titelfolie'),2)
+        for index, value in enumerate(self.labels(repeated)):
+            if value == 'Testtitel':
+                self.assertEqual(self.labels(repeated)[index-1], 'Titelfolie')
         self.assertEqual(self.labels(repeated).count('Abkündigungen 2026-12-24 10:00'),2)
 
     def test_validation(self):

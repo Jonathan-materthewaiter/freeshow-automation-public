@@ -562,6 +562,8 @@ def save_service():
     for item in planned_shows:
         if item.get('type') == 'title':
             if title_id and (custom or not title_placed):
+                if custom:
+                    final_shows_array.append({"type": "section", "name": "Titelfolie", "color": "#FF4136", "notes": ""})
                 final_shows_array.append({"id": title_id, "type": "show"})
                 title_placed = True
             elif custom or title_info.get('mode') == 'none':
