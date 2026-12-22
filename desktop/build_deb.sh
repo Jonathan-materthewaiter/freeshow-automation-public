@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-VERSION=0.1.1
+VERSION=0.2.0
 OUTPUT=${1:-"$ROOT/dist/freeshow-sync-test_${VERSION}_all.deb"}
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT HUP INT TERM
@@ -9,7 +9,7 @@ export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-1797811200}
 APP="$STAGE/usr/lib/freeshow-sync-test"
 mkdir -p "$STAGE/DEBIAN" "$APP/desktop" "$APP/backend" "$APP/scripts" "$STAGE/usr/bin" "$STAGE/usr/share/applications"
 install -m 644 "$ROOT/desktop/app.py" "$ROOT/desktop/launcher.py" "$ROOT/desktop/qr.py" "$ROOT/desktop/make_test_source.py" "$APP/desktop/"
-install -m 644 "$ROOT/backend/export_history.py" "$APP/backend/"
+install -m 644 "$ROOT/backend/export_history.py" "$ROOT/backend/github_beta.py" "$APP/backend/"
 install -m 644 "$ROOT/scripts/freeshow_sync.py" "$APP/scripts/"
 PYTHONPATH="$ROOT" PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/desktop/make_test_source.py" "$APP/desktop/source"
 # The sample publisher normally records wall-clock time; normalize the bundled fixture for deterministic builds.
@@ -32,7 +32,7 @@ Version: $VERSION
 Section: utils
 Priority: optional
 Architecture: all
-Depends: python3, python3-gi, gir1.2-gtk-4.0, libqrencode4, iproute2
+Depends: python3, python3-gi, gir1.2-gtk-4.0, libqrencode4, iproute2, git, openssh-client
 Maintainer: FreeShow Automation Test <codex@freeshow-planer.local>
 Description: Mobile FreeShow Sync test application
  GTK desktop client with fictional approved services and local FreeShow API sync.

@@ -92,8 +92,8 @@ async function run() {
         const legacyId=fs.readFileSync(fixture+'/legacy-id.txt','utf8');
         await window.evaluate(p=>window.api.send('MAIN',{channel:'IMPORT_FILES',data:{id:'freeshow_project',paths:[p]}}),fixture+'/2099-12-24.project');
         await sleep(1200);
-        assert(!(await api('get_projects'))[legacyId]);
-        console.log('Actual legacy planner ZIP: rejected');
+        assert((await api('get_projects'))[legacyId]);
+        console.log('Actual corrected planner JSON: imported');
         assert(fs.readdirSync(path.join(data,'Imports','Projects')).length>=1);
         console.log('Native data.json ZIP extracted synthetic media');
         const closing=electron.waitForEvent('close');await api('close').catch(()=>{});await closing;electron=null;

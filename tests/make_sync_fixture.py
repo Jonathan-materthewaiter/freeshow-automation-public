@@ -12,7 +12,7 @@ for ident,time in [('event1','15:00'),('event2','16:30')]:
 payload['project']['name']='bearbeitet';publish(root/'beta','beta',{'id':'event1','date':'2026-12-24','time':'15:00','location':'Testort'},payload,True)
 (root/'song.json').write_text(json.dumps(song))
 (root/'payload.json').write_text(json.dumps(payload))
-# Export through the existing planner endpoint to verify the exact legacy format.
+# Export through the current planner endpoint to verify the native JSON format.
 server.BETA_MODE=True
 server.SERVICES_DIR=str(root)
 client=server.app.test_client()
@@ -20,9 +20,7 @@ with client.session_transaction() as session: session['logged_in']=True
 response=client.post('/api/save',json={'date':'2099-12-24','title':{'mode':'auto','title':'Legacy Testtitel','subtitle':'Test'},'announcements':{'mode':'none'},'service_data':{'shows':[{'id':'synthetic-song','type':'show'}]}})
 assert response.status_code==200
 legacy=root/'2099-12-24.project'
-with zipfile.ZipFile(legacy) as archive:
-    assert archive.namelist()==['project.json']
-    (root/'legacy-id.txt').write_text(json.loads(archive.read('project.json'))['project']['id'])
+(root/'legacy-id.txt').write_text(json.loads(legacy.read_text())['project']['id'])
 # Native import fixtures deliberately use unique IDs, embed the synthetic song for native import.
 for fmt,id in [('plain','native-plain'),('zip','native-zip'),('legacy','native-legacy')]:
  p=json.loads(json.dumps(payload));p['project']['id']=id;p['project']['name']=id;p['shows']['synthetic-song']=song
