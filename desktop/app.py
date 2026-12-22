@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 from datetime import datetime
 from pathlib import Path
@@ -17,6 +18,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.export_history import atomic_write, canonical
+from desktop import launcher
 from desktop.make_test_source import LOCATIONS
 from desktop.qr import matrix
 from scripts.freeshow_sync import FreeShow, cached_project, refresh_cache, sync_project
@@ -65,6 +67,8 @@ class SyncWindow(Gtk.ApplicationWindow):
         except (OSError, ValueError):
             pass
         self.busy = False
+        self.launch_deadline = 0
+        self.launch_error = None
         self.events = []
         self.rows = {}
         self.qr_matrix = []
@@ -80,6 +84,18 @@ class SyncWindow(Gtk.ApplicationWindow):
         heading.append(label('TESTQUELLE · Synthetische Gottesdienste', 'test-source'))
         heading.append(label('Gottesdienste vorbereiten, offline verfügbar halten und in FreeShow öffnen.', 'dim-label'))
         root.append(heading)
+        launch_row = Gtk.Box(spacing=12, valign=Gtk.Align.CENTER)
+        self.start_button = Gtk.Button(label='FreeShow starten')
+        self.start_button.add_css_class('suggested-action')
+        self.start_button.connect('clicked', self.start_freeshow)
+        launch_row.append(self.start_button)
+        self.launch_status = label('FreeShow wird geprüft …', 'dim-label')
+        self.launch_status.set_hexpand(True)
+        launch_row.append(self.launch_status)
+        self.start_on_open = Gtk.CheckButton(label='FreeShow beim Öffnen starten', active=self.preferences.get('start_freeshow', False) is True)
+        self.start_on_open.connect('toggled', self.start_preference_changed)
+        launch_row.append(self.start_on_open)
+        root.append(launch_row)
         content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=20)
         root.append(content)
         main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9, hexpand=True)
@@ -127,7 +143,9 @@ class SyncWindow(Gtk.ApplicationWindow):
         api_row.append(label('Lokaler API-Port'))
         self.api_port = port_input(self.preferences.get('api_port', 5506))
         api_row.append(self.api_port)
+        self.api_port.connect('value-changed', lambda *_: self.update_launcher_status())
         main.append(api_row)
+        main.append(label('FreeShow-Basisport 5505 → REST-Port 5506', 'dim-label'))
         self.open_button = Gtk.Button(label='In FreeShow öffnen')
         self.open_button.add_css_class('suggested-action')
         self.open_button.connect('clicked', self.open_project)
@@ -165,19 +183,63 @@ class SyncWindow(Gtk.ApplicationWindow):
         self.connect('close-request', self.close_requested)
         self.refresh_addresses()
         self.load_cache()
+        self.update_launcher_status()
+        self.launch_timer = GLib.timeout_add_seconds(2, self.update_launcher_status)
+        if self.start_on_open.get_active():
+            GLib.idle_add(self.start_freeshow)
+
+    def update_launcher_status(self):
+        process_running = launcher.running()
+        reachable = launcher.api_reachable(self.api_port.get_value_as_int())
+        if process_running or reachable:
+            self.launch_deadline = 0
+            self.launch_error = None
+            if process_running:
+                message = 'FreeShow läuft · API-Port ' + ('erreichbar' if reachable else 'nicht erreichbar')
+            else:
+                message = 'API-Port erreichbar · FreeShow-Prozess nicht erkannt'
+        elif self.launch_deadline > time.monotonic():
+            message = 'FreeShow startet …'
+        else:
+            if self.launch_deadline:
+                self.launch_deadline = 0
+                self.launch_error = 'FreeShow konnte nicht gestartet werden oder antwortet noch nicht.'
+            message = self.launch_error or 'FreeShow nicht erreichbar'
+        self.start_button.set_sensitive(not (process_running or reachable or self.launch_deadline))
+        self.launch_status.set_text(message)
+        return True
+
+    def start_freeshow(self, *_):
+        self.update_launcher_status()
+        if not self.start_button.get_sensitive():
+            return False
+        self.launch_error = None
+        self.launch_deadline = time.monotonic() + 30
+        try:
+            launcher.launch()
+        except (OSError, GLib.Error) as error:
+            self.launch_deadline = 0
+            self.launch_error = str(error)
+        self.update_launcher_status()
+        return False
+
+    def start_preference_changed(self, *_):
+        self.save_preferences()
 
     def selected_locations(self):
         return [check.get_label() for check in self.location_buttons if check.get_active()]
 
     def save_preferences(self):
         atomic_write(DATA / 'settings.json', canonical({'locations': self.selected_locations(),
-                      'api_port': self.api_port.get_value_as_int(), 'remote_port': self.remote_port.get_value_as_int()}))
+                      'api_port': self.api_port.get_value_as_int(), 'remote_port': self.remote_port.get_value_as_int(),
+                      'start_freeshow': self.start_on_open.get_active()}))
 
     def close_requested(self, *_):
         if self.busy:
             self.status.set_text('Bitte laufenden Vorgang abwarten.')
             return True
         self.save_preferences()
+        GLib.source_remove(self.launch_timer)
         return False
 
     def location_changed(self, *_):
