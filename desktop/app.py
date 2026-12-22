@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 import urllib.error
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import gi
@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.export_history import atomic_write, canonical
 from backend.github_beta import prepare_read_key, repo_name, scoped_directory
 from desktop import launcher
+from desktop.event_list import visible_events
 from desktop.make_test_source import LOCATIONS
 from desktop.qr import matrix
 from scripts.freeshow_sync import FreeShow, cached_project, refresh_cache, sync_project
@@ -139,6 +140,14 @@ class SyncWindow(Gtk.ApplicationWindow):
         main.append(status_row)
         main.append(Gtk.Separator())
         main.append(label('2. Gottesdienst auswählen', 'title-3'))
+        filters = Gtk.Box(spacing=0)
+        filters.add_css_class('linked')
+        self.upcoming_toggle = Gtk.ToggleButton(label='Kommende (inkl. heute)', active=True)
+        self.archive_toggle = Gtk.ToggleButton(label='Archiv · vergangene')
+        self.archive_toggle.set_group(self.upcoming_toggle)
+        filters.append(self.upcoming_toggle)
+        filters.append(self.archive_toggle)
+        main.append(filters)
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.list.add_css_class('boxed-list')
         self.list.connect('row-selected', lambda *_: self.update_controls())
@@ -160,6 +169,7 @@ class SyncWindow(Gtk.ApplicationWindow):
         self.open_button = Gtk.Button(label='In FreeShow öffnen')
         self.open_button.add_css_class('suggested-action')
         self.open_button.connect('clicked', self.open_project)
+        self.archive_toggle.connect('toggled', lambda *_: self.populate_list())
         main.append(self.open_button)
         main.append(label('FreeShow muss geöffnet sein. Vor Beginn des Gottesdienstes alle Ausgaben stoppen.', 'dim-label'))
 
@@ -201,6 +211,8 @@ class SyncWindow(Gtk.ApplicationWindow):
             GLib.idle_add(self.start_freeshow)
 
     def update_launcher_status(self):
+        if hasattr(self, 'list_day') and self.list_day != date.today() and not self.busy:
+            self.populate_list()
         process_running = launcher.running()
         reachable = launcher.api_reachable(self.api_port.get_value_as_int())
         if process_running or reachable:
@@ -277,6 +289,7 @@ class SyncWindow(Gtk.ApplicationWindow):
         self.cache = self.cache_directory()
         self.offline.set_active(False)
         self.update_source_banner()
+        self.upcoming_toggle.set_active(True)
         self.status.set_text('Quelle gewechselt. Bitte Standorte synchronisieren.')
         self.load_cache()
         self.save_preferences()
@@ -375,6 +388,8 @@ class SyncWindow(Gtk.ApplicationWindow):
             check.set_sensitive(not self.busy)
         self.offline.set_sensitive(not self.busy)
         self.list.set_sensitive(not self.busy)
+        self.upcoming_toggle.set_sensitive(not self.busy)
+        self.archive_toggle.set_sensitive(not self.busy)
         self.password.set_sensitive(not self.busy)
         self.api_port.set_sensitive(not self.busy)
 
@@ -406,7 +421,9 @@ class SyncWindow(Gtk.ApplicationWindow):
             self.list.remove(self.list.get_first_child())
         self.rows.clear()
         locations = self.selected_locations()
-        events = sorted((e for e in self.events if e['location'] in locations), key=lambda e: (e['date'], e['time'], e['location']))
+        archive = self.archive_toggle.get_active()
+        self.list_day = date.today()
+        events = visible_events(self.events, locations, archive, self.list_day)
         for event in events:
             day = datetime.fromisoformat(event['date']).strftime('%d.%m.%Y')
             row = Gtk.ListBoxRow()
@@ -418,6 +435,14 @@ class SyncWindow(Gtk.ApplicationWindow):
             row.set_child(item)
             self.list.append(row)
             self.rows[row] = event
+        if not locations:
+            self.empty.set_text('Bitte mindestens einen Standort auswählen.')
+        elif not self.events:
+            self.empty.set_text('Keine Gottesdienste im Cache.')
+        elif archive:
+            self.empty.set_text('Keine vergangenen Gottesdienste an den ausgewählten Standorten.')
+        else:
+            self.empty.set_text('Keine kommenden Gottesdienste an den ausgewählten Standorten. Vergangene Termine findest du im Archiv.')
         self.empty.set_visible(not events)
         self.update_controls()
 

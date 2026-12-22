@@ -4,7 +4,7 @@ Mobile Desktop-Testapp für Ubuntu mit FreeShow 1.6.8. Die vier mitgelieferten G
 
 ## Installation und erste Benutzung
 
-1. Das `.deb` öffnen und über die Softwareverwaltung installieren. Alternativ `sudo apt install /absoluter/pfad/freeshow-sync-test_0.2.0_all.deb` ausführen. Die Installation verwendet die normalen Ubuntu-Pakete als Abhängigkeiten. Eine eigene Python-Umgebung ist nicht erforderlich.
+1. Das `.deb` öffnen und über die Softwareverwaltung installieren. Alternativ `sudo apt install /absoluter/pfad/freeshow-sync-test_0.2.1_all.deb` ausführen. Die Installation verwendet die normalen Ubuntu-Pakete als Abhängigkeiten. Eine eigene Python-Umgebung ist nicht erforderlich.
 2. Im Anwendungsmenü **FreeShow Sync (Test)** öffnen. Ein oder mehrere Teststandorte auswählen und **Jetzt synchronisieren** klicken. Die Liste enthält anschließend die dort gespeicherten Testgottesdienste. Der Offline-Modus verwendet den zuletzt erfolgreich gespeicherten Cache.
 3. **FreeShow starten** anklicken. Optional **FreeShow beim Öffnen starten** aktivieren. Diese Einstellung ist zunächst ausgeschaltet und bleibt beim nächsten App-Start gespeichert. Die App zeigt den Prozess- und API-Port-Status an und lässt FreeShow beim eigenen Schließen weiterlaufen. Unter Einstellungen → Verbindungen den Companion-/REST-API-Zugang mit einem eigenen Passwort aktivieren. Der standardmäßige Basisport ist **5505** und der REST-Port **5506**. Abweichenden Port gegebenenfalls in der App einstellen. Die App nutzt ausschließlich `127.0.0.1`; FreeShows eigener API-Listener muss am Rechner auf lokalen Zugriff eingeschränkt werden. Die App richtet keine Netzwerk- oder Firewallfreigabe ein.
 4. FreeShow-Ausgaben und Audio vor dem Öffnen beenden. Im Sync-Fenster einen konkreten Gottesdienst auswählen, das lokale API-Passwort eingeben und **In FreeShow öffnen** klicken. Die Testprojekte werden im FreeShow-Projektbestand separat angelegt und ausgewählt. Wiederholtes Öffnen eines unveränderten Projekts verwendet das vorhandene Projekt. Eine Präsentation wird dabei nicht gestartet.
@@ -20,7 +20,7 @@ Vom Repository-Stamm aus:
 ./desktop/build_deb.sh
 ```
 
-Das Paket liegt in `dist/freeshow-sync-test_0.2.0_all.deb`. Optional kann ein anderer Ausgabeort übergeben werden. `dpkg-deb`, Python 3 und die üblichen Shell-Werkzeuge genügen zum Bauen. Zum Laufen werden GTK 4, PyGObject, `libqrencode4` und `iproute2` aus Ubuntu verwendet. Das Paket enthält Python-Quellcode, eine vollständig synthetische Manifestquelle und einen Anwendungsmenü-Eintrag. Der Paketbau hat einen festen Standardwert für `SOURCE_DATE_EPOCH` und normalisiert die synthetischen Veröffentlichungszeitpunkte. Eine echte Git-Quelle wird erst nach gesonderter Konfiguration und Freigabe angeschlossen.
+Das Paket liegt in `dist/freeshow-sync-test_0.2.1_all.deb`. Optional kann ein anderer Ausgabeort übergeben werden. `dpkg-deb`, Python 3 und die üblichen Shell-Werkzeuge genügen zum Bauen. Zum Laufen werden GTK 4, PyGObject, `libqrencode4` und `iproute2` aus Ubuntu verwendet. Das Paket enthält Python-Quellcode, eine vollständig synthetische Manifestquelle und einen Anwendungsmenü-Eintrag. Der Paketbau hat einen festen Standardwert für `SOURCE_DATE_EPOCH` und normalisiert die synthetischen Veröffentlichungszeitpunkte. Eine echte Git-Quelle wird erst nach gesonderter Konfiguration und Freigabe angeschlossen.
 
 ## Gemeinsamer Sync-Kern
 
@@ -31,7 +31,7 @@ Die Desktop-App nutzt `scripts/freeshow_sync.py`. Der Standortfilter lädt nur d
 Der Test startet ein entpacktes `.deb` über dessen tatsächlichen Launcher, die offizielle FreeShow-1.6.8-Anwendung in separaten Xvfb-Anzeigen sowie eine D-Bus-Testsitzung. Er benutzt ausschließlich neue temporäre Anwendungsdaten und frei erfundene Gottesdienste. Die Testwerkzeuge sind Playwright, Xvfb, PyGObject/AT-SPI, Pillow, libXtst und libzbar. Es werden keine Produktionsdaten gelesen.
 
 ```sh
-FREESHOW_TEST_DEB="$PWD/dist/freeshow-sync-test_0.2.0_all.deb" \
+FREESHOW_TEST_DEB="$PWD/dist/freeshow-sync-test_0.2.1_all.deb" \
 FREESHOW_TEST_BINARY=/pfad/zur/entpackten/freeshow \
 FREESHOW_TEST_XVFB=/usr/bin/Xvfb \
 NODE_PATH=/pfad/zu/node_modules \
@@ -57,3 +57,13 @@ In **Beta einrichten** den Namen des ausschließlich dafür angelegten privaten 
 Quelle **Beta (GitHub)** wählen, einmal **Standorte laden** drücken, die gewünschten Standorte markieren und synchronisieren. Anschließend den einzelnen Gottesdienst auswählen und wie gewohnt in FreeShow öffnen. Der Testcache und die Beta-Caches bleiben getrennt. GitHub-Repositorywechsel benutzen voneinander getrennte lokale Schlüssel und Cache-Verzeichnisse. Die Verbindung verwendet `git fetch` ohne Push. Bei einem fehlgeschlagenen Abruf bleibt der bisherige Cache erhalten. Der öffentliche Schlüssel darf geteilt werden, der private Schlüssel bleibt mit restriktiven Dateirechten lokal.
 
 Die Paketprüfung `desktop/test_beta_packaged_app.cjs` verwendet ein synthetisches Git-Repository und einen ausschließlich im Test umgeleiteten fiktiven GitHub-URL. Die tatsächliche Beta-Freigabe in `/api/save` erzeugt die Testdaten. Die Test-App lädt die Standorte und öffnet die aktuelle Version offline in einer isolierten echten FreeShow-1.6.8-Instanz. Die echte GitHub-SSH-Berechtigung erfordert einmalig die Registrierung der beiden getrennten Deploy-Keys.
+
+## Gottesdienstliste (v0.2.1)
+
+Standardmäßig zeigt die App alle Gottesdienste ab dem heutigen Datum mit dem nächsten Termin zuerst, auch Gottesdienste, deren Uhrzeit heute bereits verstrichen ist. **Archiv · vergangene** zeigt ausschließlich ältere Veröffentlichungen mit dem jüngsten Datum und der jüngsten Uhrzeit oben. Beide Ansichten berücksichtigen die Standortwahl, bearbeiten dieselben Offline-Daten und lösen keinen automatischen Import aus. Ein Öffnen aus dem Archiv ist weiterhin bewusst per Klick möglich. Der Filter löscht keine GitHub-, FreeShow- oder Cache-Daten.
+
+Gezielter Pakettest mit relativen synthetischen Testdaten:
+
+```sh
+dbus-run-session -- python3 desktop/test_event_archive.py dist/freeshow-sync-test_0.2.1_all.deb /usr/bin/Xvfb
+```
