@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-VERSION=0.2.1
+VERSION=0.2.2
 OUTPUT=${1:-"$ROOT/dist/freeshow-sync-test_${VERSION}_all.deb"}
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT HUP INT TERM

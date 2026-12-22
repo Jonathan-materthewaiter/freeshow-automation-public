@@ -46,18 +46,21 @@ def refresh_cache(source, cache, environment, locations=None, progress=None):
         read = lambda name: safe_path(fixture, name).read_bytes()
     else:
         repository = cache / 'git-cache.git'
-        if not repository.exists():
-            subprocess.run(['git','init','--bare',str(repository)],check=True,capture_output=True,creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         ssh = ['ssh','-i',str(Path(source['identity_file']).expanduser()),'-o','IdentitiesOnly=yes','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes']
         env = (git_environment(source['identity_file'], source['known_hosts_file']) if source.get('known_hosts_file') else
                {**os.environ,'GIT_SSH_COMMAND':shlex.join(ssh),'GIT_TERMINAL_PROMPT':'0'})
-        subprocess.run(['git','--git-dir',str(repository),'fetch','--depth=1',source['git_url'],source.get('ref','refs/heads/main')],check=True,capture_output=True,env=env,timeout=60,creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        commit = subprocess.check_output(['git','--git-dir',str(repository),'rev-parse','FETCH_HEAD'],text=True,creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).strip()
+        strict = bool(source.get('known_hosts_file'))
+        flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+        if not repository.exists():
+            subprocess.run(['git','init','--bare', *(['--template='] if strict else []),str(repository)],check=True,capture_output=True,env=env,creationflags=flags)
+        protocol = ['-c','protocol.allow=never','-c','protocol.ssh.allow=always'] if strict else []
+        subprocess.run(['git',*protocol,'--git-dir',str(repository),'fetch','--depth=1','--no-tags',source['git_url'],source.get('ref','refs/heads/main')],check=True,capture_output=True,env=env,timeout=60,creationflags=flags)
+        commit = subprocess.check_output(['git','--git-dir',str(repository),'rev-parse','FETCH_HEAD'],text=True,env=env,creationflags=flags).strip()
         prefix = source.get('manifest_directory','services/versioned')
         def read(name):
             safe_path(cache,name)
             relative = name if prefix == '.' else f'{prefix}/{name}'
-            return subprocess.check_output(['git','--git-dir',str(repository),'show',f'{commit}:{relative}'],timeout=20,creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            return subprocess.check_output(['git','--git-dir',str(repository),'show',f'{commit}:{relative}'],timeout=20,env=env,creationflags=flags)
     manifest = json.loads(read('manifest.json'))
     if manifest['environment'] != environment or manifest['schema']!=1:
         raise ValueError('Falsche Umgebung oder Manifestversion')
@@ -192,12 +195,39 @@ def show_matches(actual, intended):
     return normalized(actual) == normalized(intended)
 
 
+def output_has_content(output):
+    """FreeShow may keep an output object after the user has cleared its contents."""
+    if output is None:
+        return False
+    if not isinstance(output, dict):
+        return True
+    for key, value in output.items():
+        # Only the empty values returned by FreeShow's Clear operation are accepted.
+        if value is None:
+            continue
+        if key in ('overlays', 'effects') and value == []:
+            continue
+        return True
+    return False
+
+
 def require_clear_outputs(api):
     state = api.call('get_cleared')
-    if not isinstance(state, dict) or not all(state.get(key) is True for key in ('all', 'background', 'slide', 'overlays', 'audio', 'slideTimers')):
-        raise ValueError('FreeShow-Ausgabe ist aktiv oder nicht eindeutig prüfbar. Bitte vor dem Gottesdienst öffnen.')
-    if api.call('get_output') or any(api.call('get_output', id=output) for output in api.output_ids):
-        raise ValueError('FreeShow-Ausgabe ist aktiv. Bitte vor dem Gottesdienst öffnen.')
+    keys = ('all', 'background', 'slide', 'overlays', 'audio', 'slideTimers')
+    if not isinstance(state, dict) or not all(isinstance(state.get(key), bool) for key in keys):
+        raise ValueError('FreeShow-Ausgabestatus ist nicht eindeutig prüfbar. Bitte Verbindung prüfen und erneut öffnen.')
+    instruction = ' Bitte die Ausgabe in FreeShow manuell beenden/leeren bzw. stoppen und danach erneut öffnen. Gespeicherte Gottesdienste bleiben verfügbar.'
+    if not state['slide']:
+        raise ValueError('Eine Folie ist live.' + instruction)
+    if not state['audio']:
+        raise ValueError('FreeShow spielt Audio ab.' + instruction)
+    if not state['slideTimers']:
+        raise ValueError('Ein FreeShow-Timer ist aktiv.' + instruction)
+    message = 'FreeShow-Ausgabe ist aktiv oder noch nicht geleert.' + instruction
+    if not all(state[key] for key in keys):
+        raise ValueError(message)
+    if output_has_content(api.call('get_output')) or any(output_has_content(api.call('get_output', id=output)) for output in api.output_ids):
+        raise ValueError(message)
 
 
 def sync_project(api, payload, environment, select=False):

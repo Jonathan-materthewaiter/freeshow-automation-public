@@ -33,7 +33,7 @@ fs.writeFileSync(path.join(desktopData,'freeshow-sync-test','settings.json'),JSO
 const bin=path.join(root,'bin');fs.mkdirSync(bin);
 const fakeGit=path.join(bin,'git');
 // Redirect only the fictional GitHub URL to the local repository; all Git object/manifest operations remain real.
-fs.writeFileSync(fakeGit,`#!/usr/bin/python3\nimport os,sys\nargs=sys.argv[1:]\nif 'fetch' in args:\n    assert 'git@github.com:SyntheticOwner/SyntheticBeta.git' in args\n    args=[${JSON.stringify('file://'+fixture+'/remote.git')} if arg=='git@github.com:SyntheticOwner/SyntheticBeta.git' else arg for arg in args]\nos.execv('/usr/bin/git',['git',*args])\n`,{mode:0o755});
+fs.writeFileSync(fakeGit,`#!/usr/bin/python3\nimport os,sys\nargs=sys.argv[1:]\nif 'fetch' in args:\n    assert 'git@github.com:SyntheticOwner/SyntheticBeta.git' in args\n    args=[${JSON.stringify('file://'+fixture+'/remote.git')} if arg=='git@github.com:SyntheticOwner/SyntheticBeta.git' else arg for arg in args]\n    args=['-c','protocol.file.allow=always',*args]\nos.execv('/usr/bin/git',['git',*args])\n`,{mode:0o755});
 const guiEnv={...process.env,PATH:bin+':'+process.env.PATH,DISPLAY:':129',GDK_BACKEND:'x11',GSK_RENDERER:'cairo',XDG_DATA_HOME:desktopData,XDG_CONFIG_HOME:path.join(root,'config'),XDG_CACHE_HOME:path.join(root,'cache'),FREESHOW_TEST_PASSWORD:token,FREESHOW_TEST_EXPECTED:path.join(fixture,'expected.json')};
 const options={executablePath:process.env.FREESHOW_TEST_BINARY,args:['--no-sandbox','--disable-gpu','--user-data-dir='+path.join(root,'electron')],env:{...process.env,DISPLAY:':128',FS_MOCK_STORE_PATH:store,XDG_CONFIG_HOME:path.join(root,'config'),XDG_CACHE_HOME:path.join(root,'cache'),XDG_DATA_HOME:path.join(root,'local-data')}};
 

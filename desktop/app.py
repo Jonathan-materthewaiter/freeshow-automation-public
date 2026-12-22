@@ -516,7 +516,7 @@ class SyncWindow(Gtk.ApplicationWindow):
             if isinstance(error, urllib.error.HTTPError) and error.code in (401, 403):
                 self.status.set_text('FreeShow hat den API-Zugriff abgelehnt. Bitte Passwort prüfen.')
             elif error:
-                self.status.set_text('FreeShow konnte den Gottesdienst nicht öffnen: ' + str(error))
+                self.status.set_text(str(error) if isinstance(error, ValueError) else 'FreeShow konnte den Gottesdienst nicht öffnen: ' + str(error))
             else:
                 self.status.set_text('Gottesdienst in FreeShow geöffnet.' + (' Bereits vorhanden.' if result[1] else ''))
         self.run_job('FreeShow wird geprüft und vorbereitet …', work, done)

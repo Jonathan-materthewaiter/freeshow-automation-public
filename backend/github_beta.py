@@ -49,6 +49,24 @@ def _restrict_windows_acl(path, directory=False):
     subprocess.run([str(system / 'icacls.exe'), str(path), '/inheritancelevel:r', '/grant:r',
                     '*' + sid.group().decode('ascii') + ':' + permission], check=True, capture_output=True,
                    creationflags=flags, timeout=15)
+    # Removing inherited rules alone does not remove other explicit permissions.
+    # Verify the resulting DACL without interpolating the file path into PowerShell.
+    script = r"""
+$ErrorActionPreference = 'Stop'
+$acl = Get-Acl -LiteralPath $env:FREESHOW_SYNC_ACL_PATH
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value -or -not $acl.AreAccessRulesProtected) { exit 2 }
+$allowed = @($sid.Value, 'S-1-5-18', 'S-1-5-32-544')
+foreach ($rule in $acl.Access) {
+    if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -notin $allowed) { exit 3 }
+}
+"""
+    try:
+        subprocess.run([str(system / 'WindowsPowerShell/v1.0/powershell.exe'), '-NoProfile', '-NonInteractive', '-Command', script],
+                       env={**os.environ, 'FREESHOW_SYNC_ACL_PATH': str(path)}, check=True, capture_output=True,
+                       creationflags=flags, timeout=15)
+    except subprocess.SubprocessError as exc:
+        raise ValueError('Der lokale Beta-Schlüsselsatz hat keine eindeutig privaten Windows-Dateirechte.') from exc
 
 
 def prepare_read_key(directory, name):
@@ -66,12 +84,20 @@ def prepare_read_key(directory, name):
             # Never overwrite existing credentials, including another setup from the same laptop.
             os.link(key, private)
             os.link(key.with_suffix('.pub'), public)
-    if not private.is_file() or not public.is_file():
-        raise ValueError('Der lokale Schlüsselsatz ist unvollständig. Bitte die Einrichtung prüfen.')
+    if not private.is_file():
+        raise ValueError('Der private Beta-Schlüssel fehlt. Bitte die Einrichtung prüfen.')
     if os.name == 'nt':
         _restrict_windows_acl(private)
     elif private.stat().st_mode & 0o077:
         raise ValueError('Der private Beta-Schlüssel hat zu offene Dateirechte.')
+    derived = subprocess.check_output(['ssh-keygen', '-y', '-f', private.as_posix()], stdin=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL, timeout=15, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).decode('utf-8').strip().split()
+    if len(derived) < 2 or derived[0] != 'ssh-ed25519':
+        raise ValueError('Der lokale Beta-Schlüssel ist ungültig.')
+    if not public.exists():
+        atomic_write(public, (' '.join(derived[:2]) + ' FreeShow Sync Beta\n').encode())
+    if public.read_text().split()[:2] != derived[:2]:
+        raise ValueError('Der öffentliche Schlüssel passt nicht zum privaten Beta-Schlüssel.')
     return {'git_url': repo_url(name), 'identity_file': str(private), 'known_hosts_file': str(hosts),
             'ref': 'refs/heads/main', 'manifest_directory': '.'}, public.read_text().strip()
 
