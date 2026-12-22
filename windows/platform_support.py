@@ -15,6 +15,18 @@ from pathlib import Path
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
+def configure_dpi():
+    """Use system-DPI-aware rendering before Tk creates its first window."""
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    try:
+        awareness = user32.SetProcessDpiAwarenessContext
+        awareness.argtypes = [ctypes.c_void_p]
+        awareness.restype = wintypes.BOOL
+        awareness(ctypes.c_void_p(-2))
+    except AttributeError:
+        user32.SetProcessDPIAware()
+
+
 def bundled_git_path(portable_root):
     root = Path(portable_root)
     paths = [root / "git" / "cmd", root / "git" / "usr" / "bin"]
@@ -63,6 +75,8 @@ def running():
         raise OSError("Laufende Windows-Prozesse konnten nicht geprüft werden.")
     kernel.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
     kernel.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+    kernel.Process32FirstW.restype = wintypes.BOOL
+    kernel.Process32NextW.restype = wintypes.BOOL
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     try:
         entry = ProcessEntry()
@@ -73,7 +87,12 @@ def running():
         while has_entry:
             if is_freeshow_executable(entry.szExeFile):
                 return True
+            ctypes.set_last_error(0)
             has_entry = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+        if ctypes.get_last_error() not in (0, 18):
+            raise OSError(
+                "Windows-Prozessliste konnte nicht vollständig geprüft werden."
+            )
         return False
     finally:
         kernel.CloseHandle(snapshot)
@@ -83,6 +102,7 @@ def acquire_instance():
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
     kernel.CreateMutexW.restype = wintypes.HANDLE
+    ctypes.set_last_error(0)
     handle = kernel.CreateMutexW(None, False, r"Local\FreeShowSyncBetaClient")
     if not handle:
         raise OSError("Die Windows-Instanzsperre konnte nicht erstellt werden.")
@@ -156,6 +176,9 @@ def valid_lan_addresses(records):
     for record in records or []:
         try:
             address = ipaddress.IPv4Address(record["IPAddress"])
+            name = record["Name"]
+            if not isinstance(name, str) or not name.strip():
+                continue
         except (ValueError, KeyError, TypeError):
             continue
         if not (
@@ -163,8 +186,9 @@ def valid_lan_addresses(records):
             or address.is_link_local
             or address.is_multicast
             or address.is_unspecified
+            or address.is_reserved
         ):
-            result.append((str(record["Name"]), str(address)))
+            result.append((name, str(address)))
     return sorted(set(result))
 
 

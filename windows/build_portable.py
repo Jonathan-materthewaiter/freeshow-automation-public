@@ -13,11 +13,11 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 ASSETS = {
-    "python.tar.gz": (
-        "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-x86_64-pc-windows-msvc-install_only.tar.gz",
-        "92289fa6f7d1a60d0f2d16518af4e18061a6a2f9408876ff8b74a7c7e87c212b",
+    "python-stripped.tar.gz": (
+        "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+        "8eeb270d51cc9cd544cb6c314719f170b251859b61016ec7915494d016ef5932",
     ),
     "mingit.zip": (
         "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip",
@@ -78,8 +78,20 @@ def build(downloads, output, sevenzip):
         work = Path(temporary)
         stage = work / "FreeShow-Sync-Windows-x64"
         stage.mkdir()
-        with tarfile.open(assets["python.tar.gz"]) as archive:
+        with tarfile.open(assets["python-stripped.tar.gz"]) as archive:
             archive.extractall(stage, filter="data")
+        # The application has a fixed bundled environment. Its interpreter, standard
+        # runtime, Tk, DLLs and licenses are retained; package-installation tooling is unnecessary.
+        python_lib = stage / "python" / "Lib"
+        unused = [
+            python_lib / "ensurepip",
+            python_lib / "venv",
+            python_lib / "site-packages" / "pip",
+        ]
+        unused.extend((python_lib / "site-packages").glob("pip-*.dist-info"))
+        for directory in unused:
+            if directory.is_dir():
+                shutil.rmtree(directory)
         with zipfile.ZipFile(assets["mingit.zip"]) as archive:
             archive.extractall(stage / "git")
         keygen = work / "keygen"

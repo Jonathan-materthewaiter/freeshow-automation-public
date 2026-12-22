@@ -96,6 +96,21 @@ def main():
         ):
             window = app.SyncWindow(root)
             until(root, lambda: len(window.addresses) == 2 and not window.busy)
+            assert window.sync_button.cget("style") == "Primary.TButton"
+            assert window.open_button.cget("style") == "Primary.TButton"
+            root.geometry("680x490")
+            until(root, lambda: window.compact_layout is True)
+            assert (
+                window.scroll_canvas.bbox("all")[3]
+                > window.scroll_canvas.winfo_height()
+            )
+            assert window.open_button.winfo_ismapped()
+            assert (
+                window.open_button.winfo_rooty() + window.open_button.winfo_height()
+                <= root.winfo_rooty() + root.winfo_height()
+            )
+            root.geometry("1100x800")
+            until(root, lambda: window.compact_layout is False)
             assert tuple(window.list.get_children()) == (
                 "today-early",
                 "today-late",
