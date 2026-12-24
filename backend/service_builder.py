@@ -133,6 +133,8 @@ def validate_generation(shows, title, announcements):
                 raise BuilderError('Ungültiger Titelfolientext.')
     if any(item.get('type') == 'announcements' for item in shows):
         terms = announcements.get('terms', [])
+        if not terms:
+            raise BuilderError('Abkündigungen benötigen Termine. Bitte Termine ergänzen oder ausdrücklich Keine wählen.')
         if not isinstance(terms, list) or len(terms) > 100:
             raise BuilderError('Ungültige Abkündigungstermine.')
         for term in terms:
