@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as temporary:
     if os.environ.get('SYNTHETIC_ANNOUNCEMENT_TEST') == '1':
         from backend import beta_publisher
         from backend.export_history import publish
-        beta_publisher.configured = lambda: True
+        beta_publisher.configured = lambda source: source == 'beta'
         def local_release(event, project, *_):
             revision, _ = publish(root / 'synthetic', 'beta', event, project, approved=True)
             return revision
