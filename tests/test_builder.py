@@ -76,7 +76,7 @@ class BuilderTests(unittest.TestCase):
         second = self.compile(reordered)
         self.assertEqual({row['builder_slot'] for row in first}, {row['builder_slot'] for row in second})
         project = self.export(reordered,selections)
-        self.assertEqual(self.labels(project),['Lied','song-b','Epistel / Lesung','reading-b','Titelfolie','Testtitel','Intro','slide-b','Lied','song-a','Epistel / Lesung','reading-a','Freier Abschnitt','slide-a','slide-a','Abkündigungen 2026-12-24 10:00'])
+        self.assertEqual(self.labels(project),['Lied','song-b','Epistel / Lesung','reading-b','Titelfolie','Testtitel','Intro','slide-b','Lied','song-a','Epistel / Lesung','reading-a','Freier Abschnitt','slide-a','slide-a','Abkündigungen','Abkündigungen 2026-12-24 10:00'])
         self.assertEqual(len(project['shows']),2)
         self.assertEqual(project['project']['shows'][4], {'type':'section','name':'Titelfolie','color':'#FF4136','notes':'','index':4})
 
@@ -92,6 +92,15 @@ class BuilderTests(unittest.TestCase):
                 self.assertEqual(self.labels(project).count('Titelfolie'), int(title in blocks))
                 if title in blocks:
                     self.assertEqual(self.labels(project)[:2], ['Titelfolie','Testtitel'])
+        from scripts.freeshow_sync import project_items
+        for mode in ('auto', 'manual'):
+            exported = self.export([song,abk,block('lord_prayer','lp')], {'s_1':'song-a'}, announcements=mode)
+            _, items, generated = project_items(exported, 'beta')
+            self.assertEqual([item.get('name') for item in items if item.get('type')=='section'], ['Lied','Abkündigungen','Vaterunser'])
+            self.assertEqual(items[1]['id'], 'song-a')
+            self.assertEqual(items[2]['color'], '#2ECC40')
+            self.assertIn(items[3]['id'], generated)
+            self.assertEqual(items[4]['name'], 'Vaterunser')
         manual=self.export([abk,song,title],{'a_0':'slide-a','s_1':'song-a','t_0':'slide-b'},title='none',announcements='none')
         self.assertEqual(self.labels(manual),['slide-a','Lied','song-a','slide-b'])
         self.assertEqual(manual['shows'],{})

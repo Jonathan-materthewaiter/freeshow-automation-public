@@ -48,8 +48,9 @@ async function run() {
         await page.selectOption('#plannedService',eventId);
         await page.waitForFunction(()=>!abkPending && currentTerms().length===1);
         await page.click('#builderOpenBtn');
+        await page.click('[data-kind=song]');
         await page.click('[data-kind=announcements]');
-        await page.click('[data-kind=prayer]');
+        await page.click('[data-kind=lord_prayer]');
         await page.click('#builderApply');
         await page.waitForFunction(()=>plannerReady && !abkPending && currentTerms().length===1);
         assert.equal(await page.locator('.abk-title').inputValue(),'Folgetermin individuell');
@@ -66,7 +67,12 @@ async function run() {
             const file=id==='saveBtn'?'exports/2026-12-24.project':fs.readdirSync(temporary+'/synthetic/versions',{recursive:true}).map(f=>'synthetic/versions/'+f).find(f=>f.endsWith('.project'));
             const proj=JSON.parse(readFileSync(path.join(temporary,file),'utf8'));
             const pos=proj.project.shows.findIndex(x=>proj.shows[x.id]?.name.startsWith('Abkündigungen'));
-            assert(pos>0 && proj.project.shows[pos+1].name==="Gebet" && proj.project.shows[pos-1].id==="show_placeholder",JSON.stringify(proj.project.shows));
+            const items=proj.project.shows;
+            assert.equal(items[pos-3].name,'Lied');
+            assert.equal(items.filter(x=>x.type==='section' && x.name==='Abkündigungen').length,1);
+            assert.equal(items[pos-1].type,'section');
+            assert.equal(items[pos-1].color,'#2ECC40');
+            assert.equal(items[pos+1].name,'Vaterunser');
             assert(JSON.stringify(proj).includes('Folgetermin individuell'));
             assert(!JSON.stringify(proj).includes('Testort A'));
             console.log(id,'position',pos,'OK');

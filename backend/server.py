@@ -572,6 +572,8 @@ def save_service():
             continue
         if item.get('type') == 'announcements':
             if abk_id and (custom or not abk_placed):
+                if custom:
+                    final_shows_array.append({"type": "section", "name": "Abkündigungen", "color": "#2ECC40", "notes": ""})
                 final_shows_array.append({"id": abk_id, "type": "show"})
                 abk_placed = True
             elif custom or announcements.get('mode') == 'none':
