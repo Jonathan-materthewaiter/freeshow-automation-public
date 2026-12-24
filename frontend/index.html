@@ -142,7 +142,8 @@
                 </div>
             </div>
             <div id="abkCalendarWarning" class="hidden rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status"></div>
-            <button type="button" id="abkRefreshBtn" class="text-sm text-indigo-600 font-semibold hover:underline">Kalendervorschläge übernehmen</button>
+            <button type="button" id="abkRefreshBtn" class="text-sm text-indigo-600 font-semibold hover:underline">Kalender prüfen · Auswahl behalten</button>
+            <button type="button" id="abkReset" class="hidden ml-2 text-sm text-red-700 underline">Auswahl zurücksetzen</button>
             <div id="abkTerms" class="space-y-2"></div>
             <datalist id="abkLocations"></datalist>
             <button type="button" onclick="addManualAbkTerm()" class="text-sm text-indigo-600 font-semibold hover:underline">+ weiteren Termin hinzufügen</button>
@@ -233,6 +234,30 @@
     })();
 
     function getRadio(name) { return document.querySelector(`input[name="${name}"]:checked`).value; }
+    let abkKey = '', abkError = false;
+    const abkDrafts = new Map();
+    function serviceKey() {
+        return document.getElementById('plannedService').value || 'date:' + document.getElementById('serviceDate').value;
+    }
+    function rememberAnnouncements() {
+        if (abkKey && abkDirty) abkDrafts.set(abkKey, currentTerms());
+    }
+    function renderAnnouncements(terms) {
+        document.getElementById('abkTerms').replaceChildren();
+        abkTermCounter = 0;
+        for (const term of terms) addAbkTerm(term.date, term.title, term.time, term.location);
+    }
+    function switchAnnouncements() {
+        const key = serviceKey();
+        if (key === abkKey) return;
+        rememberAnnouncements();
+        abkKey = key;
+        abkRequestVersion++;
+        abkPending = abkError = false;
+        abkDirty = abkDrafts.has(key);
+        renderAnnouncements(abkDrafts.get(key) || []);
+        abkWarning('');
+    }
     function currentTerms() {
         return [...document.querySelectorAll('#abkTerms > div')].map(row => ({
             date: row.querySelector('.abk-date').value, title: row.querySelector('.abk-title').value,
@@ -257,7 +282,9 @@
     function savePlanner() {
         if (!plannerReady) return;
         rememberCurrentSelections();
+        rememberAnnouncements();
         builderSession.write('planner', {
+            announcementDrafts: [...abkDrafts],
             templateId: currentTemplateId, templateSelections, templateOptional,
             date: document.getElementById('serviceDate').value, eventId: document.getElementById('plannedService').value,
             titleMode: getRadio('titleMode'), titleMain: document.getElementById('titleMain').value, titleSub: document.getElementById('titleSub').value,
@@ -293,9 +320,11 @@
                 select.value = draft.defaultLocation;
             }
             abkRequestVersion++;
-            abkDirty = !!draft.abkDirty;
-            document.getElementById('abkTerms').replaceChildren();
-            for (const term of draft.terms || []) addAbkTerm(term.date, term.title, term.time, term.location);
+            for (const [key, terms] of draft.announcementDrafts || []) abkDrafts.set(key, terms);
+            // Old empty dirty drafts had no record of an intentional exclusion.
+            if (!draft.announcementDrafts && draft.terms?.length && (draft.abkDirty || draft.abkMode === 'manual')) {
+                abkDrafts.set(draft.eventId || 'date:' + draft.date, draft.terms);
+            }
             serviceCalendar.refreshSelection(document.getElementById('serviceDate').value);
             if (draft.eventId && [...document.getElementById('plannedService').options].some(option => option.value === draft.eventId)) document.getElementById('plannedService').value = draft.eventId;
             if (draft.templateId && templates[draft.templateId]) selectTemplate(draft.templateId);
@@ -321,6 +350,10 @@
         const mode = e.target.value;
         document.getElementById('abkFields').classList.toggle('hidden', mode === 'none');
         document.getElementById('abkRefreshBtn').classList.toggle('hidden', mode !== 'auto');
+        if (mode === 'manual') {
+            abkDirty = true;
+            rememberAnnouncements();
+        }
         if (mode === 'auto') fillAbkAuto();
         else { abkRequestVersion++; abkPending = false; abkWarning(''); }
         refreshBuilder();
@@ -329,12 +362,16 @@
     document.getElementById('serviceDate').addEventListener('change', onDateChange);
     document.getElementById('abkTerms').addEventListener('input', markAbkEdited);
     document.getElementById('abkTerms').addEventListener('change', markAbkEdited);
-    document.getElementById('abkRefreshBtn').addEventListener('click', () => fillAbkAuto(true));
+    document.getElementById('abkRefreshBtn').addEventListener('click', () => fillAbkAuto());
+    document.getElementById('abkReset').addEventListener('click', () => {
+        if (confirm('Alle Änderungen und Abwahlen für diesen Gottesdienst durch den Kalenderstand ersetzen?')) fillAbkAuto(true);
+    });
 
     function onCalendarChange() {
         refreshLocations();
         serviceCalendar.refreshSelection(document.getElementById('serviceDate').value);
         if (churchYearData && getRadio('titleMode') === 'auto') fillTitleAuto();
+        switchAnnouncements();
         if (getRadio('abkMode') === 'auto') fillAbkAuto();
     }
 
@@ -342,6 +379,7 @@
         const d = document.getElementById('serviceDate').value;
         churchYearData = null;
         serviceCalendar.refreshSelection(d);
+        switchAnnouncements();
         if (getRadio('abkMode') === 'auto') fillAbkAuto();
         if (!d) { churchYearData = null; document.getElementById('churchYearInfo').classList.add('hidden'); return; }
         try {
@@ -371,6 +409,7 @@
     }
 
     function abkWarning(message) {
+        document.getElementById('abkReset').classList.toggle('hidden', !abkDirty || getRadio('abkMode') !== 'auto');
         const element = document.getElementById('abkCalendarWarning');
         element.textContent = message || '';
         element.classList.toggle('hidden', !message);
@@ -379,33 +418,43 @@
     function markAbkEdited() {
         abkDirty = true;
         abkEditVersion++;
+        rememberAnnouncements();
+        if (!abkPending && !abkError) abkWarning(currentTerms().length ? 'Deine Änderungen bleiben für diesen Gottesdienst gespeichert.' : 'Alle Termine entfernt. Bitte Termine ergänzen oder „Keine“ wählen.');
         if (abkPending) abkWarning('Deine manuell geänderten Abkündigungen bleiben erhalten.');
     }
 
     async function fillAbkAuto(force = false) {
         const version = ++abkRequestVersion;
         const editVersion = abkEditVersion;
-        if (abkDirty && !force) {
-            abkPending = false;
-            abkWarning('Deine manuell geänderten Abkündigungen bleiben erhalten. Bei Bedarf Kalendervorschläge neu übernehmen.');
-            return;
-        }
+        const key = abkKey;
+        abkError = false;
         abkPending = true;
         abkWarning('Kalendervorschläge werden geladen …');
         try {
             const result = await serviceCalendar.suggestions();
             if (version !== abkRequestVersion || editVersion !== abkEditVersion || getRadio('abkMode') !== 'auto') return;
-            document.getElementById('abkTerms').replaceChildren();
-            abkTermCounter = 0;
-            for (const event of result.events) addAbkTerm(event.date, event.title, event.time, event.location);
-            abkDirty = false;
-            abkWarning(result.warning);
+            if (key !== serviceKey() || (result.selected?.id || '') !== document.getElementById('plannedService').value) throw new Error();
+            if (force || !abkDirty) {
+                renderAnnouncements(result.events);
+                abkDrafts.delete(key);
+                abkDirty = false;
+            }
+            const count = currentTerms().length;
+            abkWarning(abkDirty
+                ? (count ? 'Deine Auswahl bleibt erhalten. Für eine neue Liste „Auswahl zurücksetzen“ wählen.' : 'Alle Termine abgewählt. Bitte ergänzen oder „Keine“ wählen.')
+                : result.warning || (count + ' Folgetermine automatisch geladen. Mit × einzeln abwählen.'));
         } catch (error) {
             if (version !== abkRequestVersion || editVersion !== abkEditVersion) return;
-            if (!abkDirty) document.getElementById('abkTerms').replaceChildren();
+            abkError = true;
             abkWarning('Kalendervorschläge konnten nicht geladen werden. Bitte Kalender prüfen oder Termine manuell bearbeiten.');
         } finally {
-            if (version === abkRequestVersion) abkPending = false;
+            if (version === abkRequestVersion) {
+                abkPending = false;
+                if (editVersion !== abkEditVersion) {
+                    if (force) abkWarning('Änderung während des Ladens erhalten. Bitte Auswahl prüfen.');
+                    else fillAbkAuto();
+                }
+            }
         }
     }
 
@@ -587,6 +636,7 @@
         const terms = [];
         if (getRadio('abkMode') === 'none') return terms;
         if (getRadio('abkMode') === 'auto' && abkPending) throw new Error('Bitte warten, bis die Kalendervorschläge geladen sind.');
+        if (getRadio('abkMode') === 'auto' && (abkError || abkKey !== serviceKey())) throw new Error('Kalendervorschläge bitte aktualisieren oder auf „Manuell“ wechseln.');
         document.querySelectorAll('#abkTerms > div').forEach(row => {
             const d = row.querySelector('.abk-date').value;
             const title = row.querySelector('.abk-title').value.trim();
@@ -599,6 +649,7 @@
                 title, time, location
             });
         });
+        if (!terms.length) throw new Error('Keine Abkündigungstermine. Bitte Termine ergänzen oder bewusst „Keine“ wählen.');
         return terms;
     }
 

@@ -27,6 +27,14 @@ with tempfile.TemporaryDirectory() as temporary:
         {'date':'2026-12-24','time':'15:00','title':'Testgottesdienst B','location':'Testort B'},
         {'date':'2026-12-25','time':'10:00','title':'Testtermin','location':'Testort C'},
     ], True)
+    if os.environ.get('SYNTHETIC_ANNOUNCEMENT_TEST') == '1':
+        from backend import beta_publisher
+        from backend.export_history import publish
+        beta_publisher.configured = lambda: True
+        def local_release(event, project, *_):
+            revision, _ = publish(root / 'synthetic', 'beta', event, project, approved=True)
+            return revision
+        beta_publisher.publish_beta = local_release
     http = make_server('127.0.0.1', 0, server.app, threaded=True)
     def stop(_signum, _frame):
         raise KeyboardInterrupt
