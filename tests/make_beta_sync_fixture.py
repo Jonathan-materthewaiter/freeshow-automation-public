@@ -11,7 +11,7 @@ from backend.service_calendar import CalendarStore
 from scripts.freeshow_sync import refresh_cache, cached_project
 
 
-def make_fixture(root):
+def make_fixture(root, source_name='beta'):
     root.mkdir(parents=True, exist_ok=True)
     remote, seed = root / 'remote.git', root / 'seed'
     def git(directory, *args):
@@ -37,19 +37,19 @@ def make_fixture(root):
     with client.session_transaction() as session:
         session['logged_in'] = True
     def release(event, title, approved=True, date=None):
-        payload = {'date':date or event['date'], 'publish_event_id':event['id'], 'approved':approved,
+        payload = {'publish_source':source_name, 'date':date or event['date'], 'publish_event_id':event['id'], 'approved':approved,
                    'title':{'mode':'auto','title':title,'subtitle':'Synthetischer Test'},
                    'announcements':{'mode':'auto','terms':[{'date':'10.01','time':'10:00','title':'Synthetischer Folgetermin','location':'Testkirche Nord'}]},
                    'service_data':{'shows':[{'type':'title'}, {'type':'section','name':'Lesung','color':'#0074d9'}, {'type':'announcements'}]}}
         return client.post('/api/save', json=payload)
     def local_publish(event, project, *args):
-        return beta_publisher.publish_to_git(remote.as_uri(), root/'publisher', event, project)
-    with patch.multiple(server, BETA_MODE=True, SERVICES_DIR=str(services), calendar_store=calendar), \
+        return beta_publisher.publish_to_git(remote.as_uri(), root/'publisher', event, project, source=source_name)
+    with patch.multiple(server, BETA_MODE=source_name == 'beta', SERVICES_DIR=str(services), calendar_store=calendar), \
          patch.object(beta_publisher, 'configured', return_value=True), patch.object(beta_publisher, 'publish_beta', side_effect=local_publish):
-        assert client.get('/api/me').json['beta_sync'] is True
+        assert client.get('/api/me').json['sync_ready'] is True
         assert release(events[0], 'Unapproved', approved=False).status_code == 400
         assert release(events[0], 'Wrong date', date='2027-01-04').status_code == 400
-        with patch.object(server, 'BETA_MODE', False):
+        with patch.object(server, 'BETA_MODE', source_name != 'beta'):
             assert release(events[0], 'Production').status_code == 403
         for event in events:
             result = release(event, 'TEST · ' + event['location'])
@@ -64,9 +64,9 @@ def make_fixture(root):
     assert len([name for name in git(remote, 'ls-tree', '-r', '--name-only', 'main').splitlines() if name.endswith('.project')]) == 3
     before = git(remote, 'rev-parse', 'main')
     source = {'git_url': remote.as_uri(), 'identity_file': str(root/'never-used'), 'manifest_directory':'.'}
-    catalog = refresh_cache(source, root/'cache', 'beta', [])
+    catalog = refresh_cache(source, root/'cache', source_name, [])
     assert not catalog['events'] and len(catalog['available_locations']) == 2
-    selected = refresh_cache(source, root/'cache', 'beta', [events[1]['location']])
+    selected = refresh_cache(source, root/'cache', source_name, [events[1]['location']])
     assert set(selected['events']) == {events[1]['id']}
     project = cached_project(root/'cache', selected['events'][events[1]['id']])
     assert events[1]['location'] in project['project']['name'] and 'v2' in project['project']['name']

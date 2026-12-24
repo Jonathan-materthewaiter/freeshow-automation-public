@@ -13,7 +13,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.2.2"
+VERSION = "0.2.3"
 ASSETS = {
     "python-stripped.tar.gz": (
         "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
@@ -117,6 +117,7 @@ def build(downloads, output, sevenzip):
             "windows/app.py",
             "windows/platform_support.py",
             "desktop/event_list.py",
+            "desktop/sources.py",
             "backend/export_history.py",
             "backend/github_beta.py",
             "scripts/freeshow_sync.py",

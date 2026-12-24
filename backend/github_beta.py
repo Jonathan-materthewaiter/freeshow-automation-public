@@ -40,36 +40,59 @@ def pin_host(directory):
 
 def _restrict_windows_acl(path, directory=False):
     system = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32'
-    flags = subprocess.CREATE_NO_WINDOW
-    result = subprocess.check_output([str(system / 'whoami.exe'), '/user', '/fo', 'csv', '/nh'], creationflags=flags)
-    sid = re.search(rb'S-\d-(?:\d+-)+\d+', result)
-    if not sid:
-        raise ValueError('Windows-Benutzerkonto konnte nicht sicher ermittelt werden.')
-    permission = '(OI)(CI)F' if directory else 'F'
-    subprocess.run([str(system / 'icacls.exe'), str(path), '/inheritancelevel:r', '/grant:r',
-                    '*' + sid.group().decode('ascii') + ':' + permission], check=True, capture_output=True,
-                   creationflags=flags, timeout=15)
-    # Removing inherited rules alone does not remove other explicit permissions.
-    # Verify the resulting DACL without interpolating the file path into PowerShell.
+    if path.is_symlink() or getattr(path.stat(), 'st_file_attributes', 0) & 1024 or (not directory and path.stat().st_nlink != 1):
+        raise ValueError('Verknüpfung im Schlüsselpfad. Einrichtung abgebrochen.')
     script = r"""
 $ErrorActionPreference = 'Stop'
-$acl = Get-Acl -LiteralPath $env:FREESHOW_SYNC_ACL_PATH
+$path = $env:FREESHOW_SYNC_ACL_PATH
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value -or -not $acl.AreAccessRulesProtected) { exit 2 }
-$allowed = @($sid.Value, 'S-1-5-18', 'S-1-5-32-544')
-foreach ($rule in $acl.Access) {
-    if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -notin $allowed) { exit 3 }
+$item = Get-Item -LiteralPath $path -Force
+if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { exit 16 }
+$acl = Get-Acl -LiteralPath $path
+if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) {
+    try {
+        $acl.SetOwner($sid)
+        Set-Acl -LiteralPath $path -AclObject $acl
+    } catch { exit 11 }
 }
+try {
+    $acl = Get-Acl -LiteralPath $path
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($rule in @($acl.GetAccessRules($true,$false,[Security.Principal.SecurityIdentifier]))) {
+        $acl.RemoveAccessRuleSpecific($rule)
+    }
+    $inherit = if ($item.PSIsContainer) { 'ContainerInherit, ObjectInherit' } else { 'None' }
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl',$inherit,'None','Allow'))
+    Set-Acl -LiteralPath $path -AclObject $acl
+} catch { exit 12 }
+$acl = Get-Acl -LiteralPath $path
+if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { exit 11 }
+if (!$acl.AreAccessRulesProtected) { exit 14 }
+$rules = @($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+foreach ($rule in $rules) {
+    if ($rule.IsInherited -or $rule.IdentityReference.Value -ne $sid.Value -or $rule.AccessControlType -ne 'Allow') { exit 13 }
+}
+if ($rules.Count -ne 1 -or $rules[0].FileSystemRights -ne [Security.AccessControl.FileSystemRights]::FullControl) { exit 15 }
+exit 0
 """
     try:
         subprocess.run([str(system / 'WindowsPowerShell/v1.0/powershell.exe'), '-NoProfile', '-NonInteractive', '-Command', script],
                        env={**os.environ, 'FREESHOW_SYNC_ACL_PATH': str(path)}, check=True, capture_output=True,
-                       creationflags=flags, timeout=15)
-    except subprocess.SubprocessError as exc:
-        raise ValueError('Der lokale Beta-Schlüsselsatz hat keine eindeutig privaten Windows-Dateirechte.') from exc
+                       creationflags=subprocess.CREATE_NO_WINDOW, timeout=15)
+    except subprocess.CalledProcessError as exc:
+        reason = {11: 'Eigentümer prüfen. Bitte das ursprüngliche Windows-Konto verwenden.',
+                  12: 'Windows verweigert das Setzen privater Dateirechte.',
+                  13: 'Fremde explizite Zugriffsrechte verblieben.',
+                  14: 'Vererbte Dateirechte sind noch aktiv.',
+                  15: 'Vollzugriff für das eigene Konto fehlt.',
+                  16: 'Verknüpfung im Schlüsselpfad.'}.get(exc.returncode, f'PowerShell-Fehler {exc.returncode}.')
+        raise ValueError('Schlüsselschutz: ' + reason) from exc
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError('PowerShell konnte die Schlüsselrechte nicht prüfen.') from exc
 
 
-def prepare_read_key(directory, name):
+def prepare_read_key(directory, name, environment="beta"):
+    comment = "FreeShow Sync " + environment.capitalize()
     folder = scoped_directory(directory, name)
     if os.name == 'nt':
         folder.mkdir(parents=True, exist_ok=True)
@@ -79,25 +102,25 @@ def prepare_read_key(directory, name):
     if not private.exists() and not public.exists():
         with tempfile.TemporaryDirectory(dir=folder) as temp:
             key = Path(temp) / 'new_key'
-            subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'FreeShow Sync Beta', '-f', key.as_posix()],
+            subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', comment, '-f', key.as_posix()],
                            check=True, capture_output=True, timeout=15, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             # Never overwrite existing credentials, including another setup from the same laptop.
             os.link(key, private)
             os.link(key.with_suffix('.pub'), public)
     if not private.is_file():
-        raise ValueError('Der private Beta-Schlüssel fehlt. Bitte die Einrichtung prüfen.')
+        raise ValueError('Der private SSH-Schlüssel fehlt. Bitte die Einrichtung prüfen.')
     if os.name == 'nt':
         _restrict_windows_acl(private)
     elif private.stat().st_mode & 0o077:
-        raise ValueError('Der private Beta-Schlüssel hat zu offene Dateirechte.')
+        raise ValueError('Der private SSH-Schlüssel hat zu offene Dateirechte.')
     derived = subprocess.check_output(['ssh-keygen', '-y', '-f', private.as_posix()], stdin=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL, timeout=15, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).decode('utf-8').strip().split()
     if len(derived) < 2 or derived[0] != 'ssh-ed25519':
-        raise ValueError('Der lokale Beta-Schlüssel ist ungültig.')
+        raise ValueError('Der lokale SSH-Schlüssel ist ungültig.')
     if not public.exists():
-        atomic_write(public, (' '.join(derived[:2]) + ' FreeShow Sync Beta\n').encode())
+        atomic_write(public, (' '.join(derived[:2]) + ' ' + comment + '\n').encode())
     if public.read_text().split()[:2] != derived[:2]:
-        raise ValueError('Der öffentliche Schlüssel passt nicht zum privaten Beta-Schlüssel.')
+        raise ValueError('Der öffentliche Schlüssel passt nicht zum privaten SSH-Schlüssel.')
     return {'git_url': repo_url(name), 'identity_file': str(private), 'known_hosts_file': str(hosts),
             'ref': 'refs/heads/main', 'manifest_directory': '.'}, public.read_text().strip()
 

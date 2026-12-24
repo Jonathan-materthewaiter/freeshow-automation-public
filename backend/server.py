@@ -327,7 +327,7 @@ def build_announcements_show(terms: list, header: str, service_date: str, servic
 @app.route('/api/me')
 @requires_auth
 def api_me():
-    return jsonify({"user": session.get('user', ''), "beta": BETA_MODE, "beta_sync": BETA_MODE and beta_publisher.configured()})
+    return jsonify({"user": session.get('user', ''), "beta": BETA_MODE, "sync_ready": beta_publisher.configured("beta" if BETA_MODE else "production")})
 
 @app.route('/api/songs')
 @requires_auth
@@ -612,10 +612,11 @@ def save_service():
     }
 
     if 'publish_event_id' in data:
-        if not BETA_MODE or not beta_publisher.configured():
-            return jsonify({'status': 'error', 'message': 'Beta-Sync ist nicht eingerichtet.'}), 403
+        source = 'beta' if BETA_MODE else 'production'
+        if data.get('publish_source', 'beta') != source or not beta_publisher.configured(source):
+            return jsonify({'status': 'error', 'message': 'Sync ist nicht eingerichtet.'}), 403
         if data.get('approved') is not True:
-            return jsonify({'status': 'error', 'message': 'Bitte den Gottesdienst ausdrücklich für Beta-Sync freigeben.'}), 400
+            return jsonify({'status': 'error', 'message': 'Bitte den Gottesdienst ausdrücklich für Sync freigeben.'}), 400
         try:
             confirmed = calendar_store.read()['confirmed']
             selected = next((event for event in (confirmed['events'] if confirmed else [])
@@ -624,12 +625,12 @@ def save_service():
                 raise ValueError('Bitte den konkreten Gottesdienst aus dem freigegebenen Kalender auswählen.')
             if not final_shows_array:
                 raise ValueError('Der Gottesdienstablauf ist leer.')
-            revision = beta_publisher.publish_beta(selected, project_data, [GITHUB_PRIVATE_REPO, GITHUB_PUBLIC_REPO], REPO_DIR)
-            return jsonify({'status': 'success', 'message': f"Für Beta-Sync freigegeben (Version {revision['revision']})."})
+            revision = beta_publisher.publish_beta(selected, project_data, [GITHUB_PRIVATE_REPO, GITHUB_PUBLIC_REPO], REPO_DIR, source)
+            return jsonify({'status': 'success', 'message': f"Für {source.capitalize()}-Sync freigegeben (Version {revision['revision']})."})
         except (ValueError, CalendarError) as error:
             return jsonify({'status': 'error', 'message': str(error)}), 400
         except (OSError, KeyError, subprocess.SubprocessError):
-            return jsonify({'status': 'error', 'message': 'Beta-Sync-Veröffentlichung fehlgeschlagen. Repository und Schreibberechtigung prüfen; erneut freigeben.'}), 502
+            return jsonify({'status': 'error', 'message': 'Sync-Veröffentlichung fehlgeschlagen. Repository und Schreibberechtigung prüfen; erneut freigeben.'}), 502
 
     # Opt-in research path, deliberately limited to local/Beta operation.
     if 'export_event' in data:

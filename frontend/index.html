@@ -224,7 +224,9 @@
             const r = await fetch('/api/me');
             const j = await r.json();
             betaMode = j.beta === true;
-            document.getElementById('publishBetaBtn').classList.toggle('hidden', !(betaMode && j.beta_sync));
+            const release = document.getElementById('publishBetaBtn');
+            release.innerText = betaMode ? 'Für Beta-Sync freigeben' : 'Für Produktions-Sync freigeben';
+            release.classList.toggle('hidden', !j.sync_ready);
             if (j.user) document.getElementById('whoAmI').innerText = (betaMode ? 'Beta · ' : '') + 'Angemeldet als: ' + j.user;
             document.getElementById('saveBtn').innerText = saveButtonLabel();
         } catch (e) {}
@@ -649,6 +651,7 @@
             if (publishBeta) {
                 const eventId = document.getElementById('plannedService').value;
                 if (!eventId) throw new Error('Bitte für die Freigabe den konkreten Gottesdienst aus dem Kalender auswählen.');
+                payload.publish_source = betaMode ? 'beta' : 'production';
                 payload.publish_event_id = eventId;
                 payload.approved = true;
             }
@@ -672,7 +675,7 @@
             status.innerText = '❌ Fehler: ' + e.message;
         } finally {
             saveBtn.disabled = currentStructure.length === 0; publishBtn.disabled = saveBtn.disabled;
-            saveBtn.innerText = saveButtonLabel(); publishBtn.innerText = 'Für Beta-Sync freigeben';
+            saveBtn.innerText = saveButtonLabel(); publishBtn.innerText = betaMode ? 'Für Beta-Sync freigeben' : 'Für Produktions-Sync freigeben';
         }
     }
 </script>

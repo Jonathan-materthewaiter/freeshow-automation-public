@@ -1,4 +1,4 @@
-"""Portable Windows Beta Sync UI. No synthetic source is bundled or offered."""
+"""Portable Windows · 0.2.3 Sync UI. No synthetic source is bundled or offered."""
 
 import json
 import os
@@ -18,7 +18,8 @@ APP_ROOT = Path(__file__).resolve().parents[1]
 PORTABLE_ROOT = APP_ROOT.parent
 sys.path.insert(0, str(APP_ROOT))
 from backend.export_history import atomic_write, canonical
-from backend.github_beta import prepare_read_key, repo_name, scoped_directory
+from backend.github_beta import repo_name
+from desktop.sources import Profiles
 from desktop.event_list import visible_events
 from scripts.freeshow_sync import FreeShow, cached_project, refresh_cache, sync_project
 from windows import platform_support as platform
@@ -40,19 +41,16 @@ def load_settings():
 class SyncWindow:
     def __init__(self, root):
         self.root = root
-        root.title("FreeShow Sync · Windows Beta")
+        root.title("FreeShow Sync · Windows · 0.2.3")
         width = min(1100, max(620, root.winfo_screenwidth() - 70))
         height = min(800, max(480, root.winfo_screenheight() - 90))
         root.geometry(f"{width}x{height}")
         root.minsize(520, 400)
         DATA.mkdir(parents=True, exist_ok=True)
         self.settings = load_settings()
-        self.repository = self.settings.get("repository", "")
-        if not isinstance(self.repository, str):
-            self.repository = ""
-        self.selected = self.settings.get("locations", [])
-        if not isinstance(self.selected, list):
-            self.selected = []
+        self.profiles = Profiles(self.settings)
+        self.repository = self.profiles.repos[self.profiles.active]
+        self.selected = self.profiles.locations[self.profiles.active]
         self.events = []
         self.addresses = []
         self.busy = False
@@ -66,7 +64,7 @@ class SyncWindow:
         self.cache = self.cache_directory()
         self.list_day = date.today()
         self.status = tk.StringVar(
-            value="Bereit. Bitte Beta-Quelle einrichten und synchronisieren."
+            value="Bereit. Bitte Quelle einrichten und synchronisieren."
         )
         self.last_sync = tk.StringVar(value="Letzte Synchronisation: noch keine")
         self.source_text = tk.StringVar()
@@ -276,9 +274,13 @@ class SyncWindow:
         header.pack(fill="x", pady=(0, 9))
         ttk.Label(header, text="FreeShow Sync", style="Title.TLabel").pack(side="left")
         self.setup_button = ttk.Button(
-            header, text="Beta einrichten", command=self.setup_beta
+            header, text="Quelle einrichten", command=self.setup_beta
         )
         self.setup_button.pack(side="right")
+        self.choice = ttk.Combobox(header, values=["Produktion", "Beta"], state="readonly", width=13)
+        self.choice.current(int(self.profiles.active == "beta"))
+        self.choice.pack(side="right", padx=6)
+        self.choice.bind("<<ComboboxSelected>>", self.switch_source)
         source = ttk.Label(
             frame, textvariable=self.source_text, style="Beta.TLabel", wraplength=660
         )
@@ -534,15 +536,27 @@ class SyncWindow:
         self.status.set(message)
         self.status_label.configure(style="Error.TLabel" if error else "Muted.TLabel")
 
+    def switch_source(self, *_):
+        self.save_settings()
+        self.profiles.active = "beta" if self.choice.current() == 1 else "production"
+        self.repository = self.profiles.repos[self.profiles.active]
+        self.selected = self.profiles.locations[self.profiles.active]
+        self.cache = self.cache_directory()
+        self.filter.set("upcoming")
+        self.update_source()
+        self.load_cache()
+        self.save_settings()
+        self.set_status("Quelle gewechselt. " + self.profiles.active.capitalize())
+
     def cache_directory(self):
         try:
-            return scoped_directory(DATA / "cache" / "github-beta", self.repository)
+            return self.profiles.cache_path(DATA)
         except ValueError:
             return None
 
     def update_source(self):
         self.source_text.set(
-            "BETA · Freigegebene Gottesdienste (GitHub)"
+            self.profiles.active.upper() + " · Freigegebene Gottesdienste (GitHub)"
             + (
                 " · " + self.repository
                 if self.repository
@@ -553,12 +567,13 @@ class SyncWindow:
     def save_settings(self):
         if self.locations.size():
             self.selected = self.selected_locations()
+        self.profiles.repos[self.profiles.active] = self.repository
+        self.profiles.locations[self.profiles.active] = self.selected
         atomic_write(
             DATA / "settings.json",
             canonical(
                 {
-                    "repository": self.repository,
-                    "locations": self.selected,
+                    **self.profiles.settings(),
                     "api_port": self.api_port.get(),
                     "remote_port": self.remote_port.get(),
                     "start_freeshow": self.auto.get(),
@@ -569,14 +584,14 @@ class SyncWindow:
 
     def setup_beta(self):
         dialog = tk.Toplevel(self.root)
-        dialog.title("Private Beta-Quelle einrichten")
+        dialog.title(f"Private {self.profiles.active.capitalize()}-Quelle einrichten")
         dialog.transient(self.root)
         dialog.grab_set()
         box = ttk.Frame(dialog, padding=16)
         box.pack(fill="both", expand=True)
         ttk.Label(
             box,
-            text="Eigenes privates Repository für freigegebene Beta-Exporte",
+            text=f"Eigenes privates Repository für freigegebene {self.profiles.active.capitalize()}-Exporte",
             font=("Segoe UI", 12, "bold"),
         ).pack(anchor="w")
         repository = tk.StringVar(value=self.repository)
@@ -584,7 +599,7 @@ class SyncWindow:
         confirm = tk.BooleanVar(value=False)
         ttk.Checkbutton(
             box,
-            text="Dieses Repository ist privat und enthält ausschließlich freigegebene Beta-Exporte.",
+            text=f"Dieses Repository ist privat und enthält ausschließlich freigegebene {self.profiles.active.capitalize()}-Exporte.",
             variable=confirm,
         ).pack(anchor="w")
         status = tk.StringVar(
@@ -605,7 +620,7 @@ class SyncWindow:
                 return
             try:
                 name = repo_name(repository.get().strip())
-                _, key = prepare_read_key(DATA / "keys", name)
+                _, key = self.profiles.key(DATA, name)
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 status.set(
                     "Schlüssel konnte nicht eingerichtet werden. "
@@ -618,6 +633,7 @@ class SyncWindow:
                 return
             if name.casefold() != self.repository.casefold():
                 self.repository = name
+                self.profiles.repos[self.profiles.active] = name
                 self.selected = []
                 self.cache = self.cache_directory()
                 self.filter.set("upcoming")
@@ -688,8 +704,8 @@ class SyncWindow:
                 raise FileNotFoundError()
             path = self.cache / "manifest.json"
             manifest = json.loads(path.read_text(encoding="utf-8"))
-            if manifest.get("schema") != 1 or manifest.get("environment") != "beta":
-                raise ValueError("Falscher Beta-Cache")
+            if manifest.get("schema") != 1 or manifest.get("environment") != self.profiles.active:
+                raise ValueError(f"Falscher {self.profiles.active.capitalize()}-Cache")
             cached = list(manifest["events"].values())
             for event in cached:
                 date.fromisoformat(event["date"])
@@ -718,7 +734,7 @@ class SyncWindow:
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             self.events, locations = [], []
             self.set_status(
-                "Der gespeicherte Beta-Cache konnte nicht geladen werden.", error=True
+                f"Der gespeicherte {self.profiles.active.capitalize()}-Cache konnte nicht geladen werden.", error=True
             )
         self.locations.config(state="normal")
         self.locations.delete(0, tk.END)
@@ -747,7 +763,7 @@ class SyncWindow:
                 ),
             )
         if not self.locations.size():
-            empty = "Zuerst die freigegebenen Standorte aus Beta laden."
+            empty = f"Zuerst die freigegebenen Standorte aus {self.profiles.active.capitalize()} laden."
         elif not selected:
             empty = "Bitte mindestens einen Standort auswählen."
         elif not events:
@@ -774,6 +790,7 @@ class SyncWindow:
         self.open_button.config(
             state="normal" if not self.busy and self.list.selection() else "disabled"
         )
+        self.choice.configure(state="disabled" if self.busy else "readonly")
         for widget in (
             self.locations,
             self.setup_button,
@@ -842,15 +859,15 @@ class SyncWindow:
             )
 
         def work():
-            source, _ = prepare_read_key(DATA / "keys", repository)
-            return refresh_cache(source, cache, "beta", locations, progress)
+            source, _ = self.profiles.key(DATA, repository)
+            return refresh_cache(source, cache, self.profiles.active, locations, progress)
 
         def done(result, error):
             if error:
                 self.offline.set(True)
                 self.load_cache()
                 self.set_status(
-                    "Beta-Abruf fehlgeschlagen. Offline-Cache bleibt erhalten. "
+                    f"{self.profiles.active.capitalize()}-Abruf fehlgeschlagen. Offline-Cache bleibt erhalten. "
                     + (
                         str(error)
                         if isinstance(error, ValueError)
@@ -866,7 +883,7 @@ class SyncWindow:
                     else f"{sum(event['location'] in locations for event in self.events)} Gottesdienste geprüft und offline gespeichert."
                 )
 
-        self.run_job("Beta-Quelle wird geladen …", work, done)
+        self.run_job(f"{self.profiles.active.capitalize()}-Quelle wird geladen …", work, done)
 
     def open_project(self):
         selection = self.list.selection()
@@ -896,7 +913,7 @@ class SyncWindow:
             payload = cached_project(cache, event)
             api = FreeShow(port, password)
             api.wait_ready()
-            return sync_project(api, payload, "beta", select=True)
+            return sync_project(api, payload, self.profiles.active, select=True)
 
         def done(result, error):
             if isinstance(error, urllib.error.HTTPError) and error.code in (401, 403):

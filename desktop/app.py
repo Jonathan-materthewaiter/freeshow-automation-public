@@ -18,17 +18,16 @@ from gi.repository import Gdk, Gio, GLib, Gtk
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.export_history import atomic_write, canonical
-from backend.github_beta import prepare_read_key, repo_name, scoped_directory
+from backend.github_beta import repo_name
+from desktop.sources import Profiles
 from desktop import launcher
 from desktop.event_list import visible_events
-from desktop.make_test_source import LOCATIONS
+
 from desktop.qr import matrix
 from scripts.freeshow_sync import FreeShow, cached_project, refresh_cache, sync_project
 
 APP_ID = 'org.freeshow.SyncTest'
 DATA = Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share')) / 'freeshow-sync-test'
-SOURCE = Path(__file__).resolve().parent / 'source'
-CACHE = DATA / 'cache' / 'beta'
 
 
 def lan_addresses():
@@ -60,7 +59,7 @@ def port_input(value):
 
 class SyncWindow(Gtk.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title='FreeShow Sync · Test')
+        super().__init__(application=app, title='FreeShow Sync · 0.2.3')
         self.set_default_size(980, 740)
         DATA.mkdir(parents=True, mode=0o700, exist_ok=True)
         self.preferences = {}
@@ -68,10 +67,8 @@ class SyncWindow(Gtk.ApplicationWindow):
             self.preferences = json.loads((DATA / 'settings.json').read_text())
         except (OSError, ValueError):
             pass
-        self.active_source = 'beta' if self.preferences.get('source') == 'beta' else 'test'
-        self.beta_repo = self.preferences.get('beta_repo', '')
-        self.test_selected = self.preferences.get('locations', LOCATIONS)
-        self.beta_selected = self.preferences.get('beta_locations', [])
+        self.profiles = Profiles(self.preferences)
+        self.active_source = self.profiles.active
         self.cache = self.cache_directory()
         self.busy = False
         self.launch_deadline = 0
@@ -90,10 +87,10 @@ class SyncWindow(Gtk.ApplicationWindow):
         heading.append(label('FreeShow Sync', 'title-1'))
         source_row = Gtk.Box(spacing=10)
         source_row.append(label('Quelle'))
-        self.source_choice = Gtk.DropDown(model=Gtk.StringList.new(['Test · Beispieldaten', 'Beta (GitHub)']))
+        self.source_choice = Gtk.DropDown(model=Gtk.StringList.new(['Produktion (GitHub)', 'Beta (GitHub)']))
         self.source_choice.set_selected(1 if self.active_source == 'beta' else 0)
         source_row.append(self.source_choice)
-        self.setup_button = Gtk.Button(label='Beta einrichten')
+        self.setup_button = Gtk.Button(label='Quelle einrichten')
         self.setup_button.connect('clicked', self.setup_beta)
         source_row.append(self.setup_button)
         heading.append(source_row)
@@ -251,29 +248,20 @@ class SyncWindow(Gtk.ApplicationWindow):
         self.save_preferences()
 
     def cache_directory(self):
-        if self.active_source == 'test':
-            return CACHE
-        if not self.beta_repo:
-            return None
         try:
-            return scoped_directory(DATA / 'cache' / 'github-beta', self.beta_repo)
+            return self.profiles.cache_path(DATA)
         except ValueError:
             return None
 
     def update_source_banner(self):
-        if self.active_source == 'test':
-            self.source_banner.set_text('TESTQUELLE · Synthetische Gottesdienste')
-        else:
-            self.source_banner.set_text('BETA · Freigegebene Gottesdienste (GitHub)')
+        self.source_banner.set_text(self.active_source.upper() + ' · Freigegebene Gottesdienste (GitHub)')
 
     def remember_locations(self):
-        if self.active_source == 'test':
-            self.test_selected = self.selected_locations()
-        else:
-            self.beta_selected = self.selected_locations()
+        if self.location_buttons:
+            self.profiles.locations[self.active_source] = self.selected_locations()
 
     def set_locations(self, locations):
-        selected = self.test_selected if self.active_source == 'test' else self.beta_selected
+        selected = self.profiles.locations[self.active_source]
         while self.location_row.get_first_child():
             self.location_row.remove(self.location_row.get_first_child())
         self.location_buttons = []
@@ -285,7 +273,8 @@ class SyncWindow(Gtk.ApplicationWindow):
 
     def source_changed(self, *_):
         self.remember_locations()
-        self.active_source = 'beta' if self.source_choice.get_selected() == 1 else 'test'
+        self.active_source = 'beta' if self.source_choice.get_selected() == 1 else 'production'
+        self.profiles.active = self.active_source
         self.cache = self.cache_directory()
         self.offline.set_active(False)
         self.update_source_banner()
@@ -295,16 +284,16 @@ class SyncWindow(Gtk.ApplicationWindow):
         self.save_preferences()
 
     def setup_beta(self, *_):
-        dialog = Gtk.Dialog(title='Beta (GitHub) einrichten', transient_for=self, modal=True)
+        dialog = Gtk.Dialog(title='Quelle einrichten', transient_for=self, modal=True)
         dialog.add_button('Schließen', Gtk.ResponseType.CLOSE)
         box = dialog.get_content_area()
         box.set_spacing(12)
         for edge in ('top', 'bottom', 'start', 'end'):
             getattr(box, 'set_margin_' + edge)(16)
-        box.append(label('Privates Repository ausschließlich für freigegebene Beta-Exporte'))
-        repository = Gtk.Entry(text=self.beta_repo, placeholder_text='Besitzer/Repository')
+        box.append(label('Privates Repository ausschließlich für freigegebene Sync-Exporte'))
+        repository = Gtk.Entry(text=self.profiles.repos[self.active_source], placeholder_text='Besitzer/Repository')
         box.append(repository)
-        confirm = Gtk.CheckButton(label='Dieses Repository ist privat und enthält ausschließlich freigegebene Beta-Exporte.')
+        confirm = Gtk.CheckButton(label='Dieses Repository ist privat und enthält ausschließlich freigegebene Sync-Exporte.')
         box.append(confirm)
         button = Gtk.Button(label='Lokalen Leseschlüssel erstellen / anzeigen')
         box.append(button)
@@ -317,24 +306,23 @@ class SyncWindow(Gtk.ApplicationWindow):
         box.append(copy)
         link = Gtk.LinkButton(label='GitHub: Deploy keys', uri='https://github.com', sensitive=False)
         box.append(link)
-        box.append(label('Auf GitHub unter Settings → Deploy keys einen Schlüssel hinzufügen. „Allow write access“ ausgeschaltet lassen. Danach in der Beta-Quelle synchronisieren.', 'dim-label'))
+        box.append(label('Auf GitHub unter Settings → Deploy keys einen Schlüssel hinzufügen. „Allow write access“ ausgeschaltet lassen. Danach in der gewählten Quelle synchronisieren.', 'dim-label'))
         def prepare(*_):
             if not confirm.get_active():
-                result.set_text('Bitte die ausschließliche Verwendung des privaten Beta-Export-Repositorys bestätigen.')
+                result.set_text('Bitte die ausschließliche Verwendung des privaten Sync-Export-Repositorys bestätigen.')
                 return
             try:
                 name = repo_name(repository.get_text().strip())
-                _, public = prepare_read_key(DATA / 'keys', name)
+                _, public = self.profiles.key(DATA, name)
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 result.set_text('Schlüssel konnte nicht eingerichtet werden. ' + (str(error) if isinstance(error, ValueError) else 'Lokale SSH-Einrichtung prüfen.'))
                 return
-            if name.casefold() != self.beta_repo.casefold():
+            if name.casefold() != self.profiles.repos[self.active_source].casefold():
                 self.remember_locations()
-                self.beta_repo = name
-                self.beta_selected = []
-                if self.active_source == 'beta':
-                    self.cache = self.cache_directory()
-                    self.load_cache()
+                self.profiles.repos[self.active_source] = name
+                self.profiles.locations[self.active_source] = []
+                self.cache = self.cache_directory()
+                self.load_cache()
                 self.save_preferences()
             public_key.set_text(public)
             copy.set_sensitive(True)
@@ -350,8 +338,7 @@ class SyncWindow(Gtk.ApplicationWindow):
 
     def save_preferences(self):
         self.remember_locations()
-        atomic_write(DATA / 'settings.json', canonical({'locations': self.test_selected, 'beta_locations': self.beta_selected,
-                      'source': self.active_source, 'beta_repo': self.beta_repo,
+        atomic_write(DATA / 'settings.json', canonical({**self.profiles.settings(),
                       'api_port': self.api_port.get_value_as_int(), 'remote_port': self.remote_port.get_value_as_int(),
                       'start_freeshow': self.start_on_open.get_active()}))
 
@@ -378,7 +365,7 @@ class SyncWindow(Gtk.ApplicationWindow):
     def update_controls(self):
         if not hasattr(self, 'open_button'):
             return
-        discovery = self.active_source == 'beta' and not self.location_buttons
+        discovery = not self.location_buttons
         self.sync_button.set_label('Standorte laden' if discovery else 'Jetzt synchronisieren')
         self.sync_button.set_sensitive(not self.busy and not self.offline.get_active() and (discovery or bool(self.selected_locations())))
         self.source_choice.set_sensitive(not self.busy)
@@ -394,18 +381,17 @@ class SyncWindow(Gtk.ApplicationWindow):
         self.api_port.set_sensitive(not self.busy)
 
     def load_cache(self):
-        locations = LOCATIONS if self.active_source == 'test' else []
+        locations = []
         self.last_sync.set_text('Letzte Synchronisation: noch keine')
         try:
             if self.cache is None:
                 raise FileNotFoundError()
             file = self.cache / 'manifest.json'
             manifest = json.loads(file.read_text())
-            if manifest.get('environment') != 'beta' or manifest.get('schema') != 1:
-                raise ValueError('Falscher Testcache')
+            if manifest.get('environment') != self.active_source or manifest.get('schema') != 1:
+                raise ValueError('Cache gehört zu einer anderen Quelle')
             self.events = list(manifest['events'].values())
-            if self.active_source == 'beta':
-                locations = manifest.get('available_locations', sorted({event['location'] for event in self.events}))
+            locations = manifest.get('available_locations', sorted({event['location'] for event in self.events}))
             stamp = datetime.fromtimestamp(file.stat().st_mtime).strftime('%d.%m.%Y · %H:%M')
             self.last_sync.set_text('Letzte Synchronisation: ' + stamp)
         except FileNotFoundError:
@@ -468,20 +454,17 @@ class SyncWindow(Gtk.ApplicationWindow):
     def synchronize(self, *_):
         locations = self.selected_locations()
         self.remember_locations()
-        if self.active_source == 'beta' and not self.beta_repo:
-            self.status.set_text('Bitte zuerst die private Beta-Quelle einrichten.')
+        if not self.profiles.repos[self.active_source]:
+            self.status.set_text('Bitte zuerst die gewählte Quelle einrichten.')
             self.setup_beta()
             return
-        discovery = self.active_source == 'beta' and not self.location_buttons
+        discovery = not self.location_buttons
         cache = self.cache
         def progress(number, total):
             GLib.idle_add(self.status.set_text, f'Gottesdienst {number} von {total} wird geprüft …')
         def work():
-            if self.active_source == 'test':
-                source = {'local_fixture': str(SOURCE)}
-            else:
-                source, _ = prepare_read_key(DATA / 'keys', self.beta_repo)
-            return refresh_cache(source, cache, 'beta', locations, progress)
+            source, _ = self.profiles.key(DATA, self.profiles.repos[self.active_source])
+            return refresh_cache(source, cache, self.active_source, locations, progress)
         def done(result, error):
             if error:
                 self.offline.set_active(True)
@@ -511,7 +494,7 @@ class SyncWindow(Gtk.ApplicationWindow):
             payload = cached_project(self.cache, event)
             api = FreeShow(port, password)
             api.wait_ready()
-            return sync_project(api, payload, 'desktop-test' if self.active_source == 'test' else 'beta', select=True)
+            return sync_project(api, payload, self.active_source, select=True)
         def done(result, error):
             if isinstance(error, urllib.error.HTTPError) and error.code in (401, 403):
                 self.status.set_text('FreeShow hat den API-Zugriff abgelehnt. Bitte Passwort prüfen.')
