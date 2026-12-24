@@ -165,6 +165,9 @@
         <button onclick="saveService()" id="saveBtn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-lg transition disabled:opacity-50" disabled>
             💾 Speichern & zu GitHub senden
         </button>
+        <button onclick="saveService(true)" id="publishBetaBtn" class="hidden w-full mt-2 border border-indigo-600 text-indigo-700 hover:bg-indigo-50 font-bold py-3 rounded-lg disabled:opacity-50" disabled>
+            Für Beta-Sync freigeben
+        </button>
         <div id="statusMsg" class="mt-4 text-center font-medium text-sm hidden p-3 rounded-lg"></div>
     </div>
 
@@ -221,6 +224,9 @@
             const r = await fetch('/api/me');
             const j = await r.json();
             betaMode = j.beta === true;
+            const release = document.getElementById('publishBetaBtn');
+            release.innerText = betaMode ? 'Für Beta-Sync freigeben' : 'Für Produktions-Sync freigeben';
+            release.classList.toggle('hidden', !j.sync_ready);
             if (j.user) document.getElementById('whoAmI').innerText = (betaMode ? 'Beta · ' : '') + 'Angemeldet als: ' + j.user;
             document.getElementById('saveBtn').innerText = saveButtonLabel();
         } catch (e) {}
@@ -432,11 +438,13 @@
             document.getElementById('serviceBuilder').innerHTML = '<p class="text-slate-400 text-center py-8">Wähle eine Vorlage.</p>';
             currentStructure = [];
             document.getElementById('saveBtn').disabled = true;
+            document.getElementById('publishBetaBtn').disabled = true;
             return;
         }
         buildService(shows);
         restoreCurrentSelections();
         document.getElementById('saveBtn').disabled = currentStructure.length === 0;
+        document.getElementById('publishBetaBtn').disabled = currentStructure.length === 0;
     }
     document.getElementById('templateSelect').addEventListener('change', (e) => {
         const id = e.target.value;
@@ -594,10 +602,12 @@
         return terms;
     }
 
-    async function saveService() {
-        const btn = document.getElementById('saveBtn');
+    async function saveService(publishBeta = false) {
+        const saveBtn = document.getElementById('saveBtn');
+        const publishBtn = document.getElementById('publishBetaBtn');
+        const btn = publishBeta ? publishBtn : saveBtn;
         const status = document.getElementById('statusMsg');
-        btn.disabled = true; btn.innerText = '⏳ Speichere...';
+        saveBtn.disabled = true; publishBtn.disabled = true; btn.innerText = '⏳ Speichere...';
         status.className = 'mt-4 text-center font-medium text-sm bg-blue-100 text-blue-800 p-3 rounded-lg';
         status.innerText = 'Verarbeite...'; status.classList.remove('hidden');
 
@@ -638,6 +648,13 @@
                     created: Date.now(), modified: Date.now()
                 }
             };
+            if (publishBeta) {
+                const eventId = document.getElementById('plannedService').value;
+                if (!eventId) throw new Error('Bitte für die Freigabe den konkreten Gottesdienst aus dem Kalender auswählen.');
+                payload.publish_source = betaMode ? 'beta' : 'production';
+                payload.publish_event_id = eventId;
+                payload.approved = true;
+            }
             if (isCustom()) {
                 rememberCurrentSelections();
                 const slots = new Set(customShows.filter(item => ['title','announcements','show_placeholder'].includes(item.type)).map(item => item.builder_slot));
@@ -657,7 +674,8 @@
             status.className = 'mt-4 text-center font-medium text-sm bg-red-100 text-red-800 p-3 rounded-lg';
             status.innerText = '❌ Fehler: ' + e.message;
         } finally {
-            btn.disabled = false; btn.innerText = saveButtonLabel();
+            saveBtn.disabled = currentStructure.length === 0; publishBtn.disabled = saveBtn.disabled;
+            saveBtn.innerText = saveButtonLabel(); publishBtn.innerText = betaMode ? 'Für Beta-Sync freigeben' : 'Für Produktions-Sync freigeben';
         }
     }
 </script>

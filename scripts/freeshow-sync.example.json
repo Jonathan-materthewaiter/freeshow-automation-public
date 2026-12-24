@@ -1,0 +1,22 @@
+{
+  "cache_directory": "~/.local/share/freeshow-planner-sync",
+  "api_port": 5506,
+  "sources": {
+    "beta": {
+      "git_url": "git@github.com:EXAMPLE/BETA-EXPORTS.git",
+      "identity_file": "~/.ssh/freeshow-beta-readonly",
+      "ref": "refs/heads/main",
+      "manifest_directory": "services/versioned-beta"
+    },
+    "production": {
+      "git_url": "git@github.com:EXAMPLE/PRODUCTION-EXPORTS.git",
+      "identity_file": "~/.ssh/freeshow-production-readonly",
+      "ref": "refs/heads/main",
+      "manifest_directory": "services/versioned"
+    }
+  },
+  "profiles": {
+    "kirchenrechner": { "mode": "fixed", "source": "production", "location": "Mein Standort", "output_ids": [] },
+    "laptop": { "mode": "mobile", "source": "beta", "output_ids": [] }
+  }
+}
