@@ -59,7 +59,7 @@ def port_input(value):
 
 class SyncWindow(Gtk.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title='FreeShow Sync · 0.2.3')
+        super().__init__(application=app, title='FreeShow Sync · 0.2.4')
         self.set_default_size(980, 740)
         DATA.mkdir(parents=True, mode=0o700, exist_ok=True)
         self.preferences = {}

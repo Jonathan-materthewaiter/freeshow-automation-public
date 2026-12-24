@@ -24,7 +24,7 @@ fs.writeFileSync(path.join(store,'config.json'), JSON.stringify({loaded:true,dat
 fs.writeFileSync(path.join(store,'settings.json'), JSON.stringify({initialized:true,language:'en',autoOutput:false,alertUpdates:false,autosave:'1min',ports:{companion:15505,remote:15510,stage:15511},disabledServers:{remote:true,stage:true,controller:true,output_stream:true},serverData:{companion:{enabled:true,password:token}},outputs:{default:{enabled:false,active:false,name:'Disabled',bounds:{x:0,y:0,width:1920,height:1080},show:{}}}}));
 execFileSync('python3',[path.join(__dirname,'make_sync_fixture.py'),fixture],{env:{...process.env,PYTHONPATH:[repo,process.env.PYTHONPATH].filter(Boolean).join(':')}});
 fs.writeFileSync(config,JSON.stringify({cache_directory:path.join(root,'cache-sync'),api_port:15506,sources:{beta:{local_fixture:fixture+'/beta'}},profiles:{mobile:{mode:'mobile',source:'beta'},fixed:{mode:'fixed',source:'beta',location:'Testort'}}}));
-const options={executablePath:process.env.FREESHOW_TEST_BINARY,args:['--no-sandbox','--disable-gpu','--user-data-dir='+path.join(root,'electron')],env:{...process.env,DISPLAY:':128',FS_MOCK_STORE_PATH:store,XDG_CONFIG_HOME:path.join(root,'config'),XDG_CACHE_HOME:path.join(root,'cache'),XDG_DATA_HOME:path.join(root,'local-data')}};
+const options={executablePath:process.env.FREESHOW_TEST_BINARY,args:['--no-sandbox','--disable-gpu','--user-data-dir='+path.join(root,'electron')],env:{...process.env,HOME:root,DISPLAY:':128',FS_MOCK_STORE_PATH:store,XDG_CONFIG_HOME:path.join(root,'config'),XDG_CACHE_HOME:path.join(root,'cache'),XDG_DATA_HOME:path.join(root,'local-data')}};
 
 async function api(action,fields={}) {
     const response=await fetch('http://127.0.0.1:15506/',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({action,...fields})});
@@ -63,6 +63,28 @@ async function run() {
         const unauthorized=await fetch('http://127.0.0.1:15506/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'get_projects'})});
         assert.equal(unauthorized.status,401);
         console.log('FreeShow 1.6.8: unauthorized REST 401');
+        if (process.env.FREESHOW_RESTART_ONLY === '1') {
+            // No native IPC import: it would populate the show cache and hide lost files.
+            for (const step of ['legacy', 'repair', 'verify']) {
+                if (step !== 'legacy') {
+                    electron = await _electron.launch(options);
+                    await ready();
+                    assert((await electron.evaluate(({app})=>app.getPath('userData'))).startsWith(root));
+                }
+                execFileSync('python3',[path.join(__dirname,'sync_restart_probe.py'),fixture,step],{
+                    stdio:'inherit',env:{...process.env,PYTHONPATH:repo,SYNTH_TOKEN:token}
+                });
+                const closing = electron.waitForEvent('close');
+                await api('close').catch(()=>{});
+                await closing;
+                electron = null;
+                const files = fs.readdirSync(data, {recursive:true}).filter(file=>file.endsWith('.show'));
+                const count = step === 'legacy' ? 3 : 9;
+                assert.equal(files.length, count);
+                console.log(step, count, 'saved .show files');
+            }
+            return;
+        }
         let result=cli('--profile','mobile','--cache-only');assert.equal(result.status,0,result.stderr);
         result=cli('--profile','mobile','--offline','--event-id','event1');
         assert.notEqual(result.status,0);assert(result.stderr.includes('synthetic-song'),result.stderr);

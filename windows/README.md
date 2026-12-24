@@ -18,7 +18,7 @@ Der Build benutzt fest gepinnte Downloads mit SHA-256-Prüfung: offizielle symbo
 python3 windows/build_portable.py --downloads /tmp/freeshow-windows-downloads
 ```
 
-Das ZIP entsteht unter `dist/FreeShow-Sync-Windows-x64-0.2.3.zip`. Der Build kompiliert einen echten Windows-x64-Launcher mit `asInvoker`-Manifest und legt den portablen Windows-Python-/Git-Runtime daneben. Keine GitHub-Rechte, keine Schlüssel und keine privaten Repository-Inhalte werden für den Build benötigt.
+Das ZIP entsteht unter `dist/FreeShow-Sync-Windows-x64-0.2.4.zip`. Der Build kompiliert einen echten Windows-x64-Launcher mit `asInvoker`-Manifest und legt den portablen Windows-Python-/Git-Runtime daneben. Keine GitHub-Rechte, keine Schlüssel und keine privaten Repository-Inhalte werden für den Build benötigt.
 
 Die Windows-App verwendet den gemeinsamen Sync-Kern; die Windows-spezifische Oberfläche, Prozess-, ACL- und Netzwerkfunktionen bleiben separat. Die Linux-Anwendung wird weiterhin auf ihrem eigenen geprüften Branch gepflegt.
 
@@ -26,9 +26,9 @@ Die Windows-App verwendet den gemeinsamen Sync-Kern; die Windows-spezifische Obe
 
 Die erzeugte `.exe` wurde als PE32+ für Windows x64, Windows-GUI-Subsystem und `asInvoker`-Manifest geprüft. Die gepackten App-Quelldateien entsprechen dem Feature-Branch. Tkinter, QR-Bibliothek, MinGit, SSH und SSH-Keygen sind im ZIP enthalten. Der gemeinsame Export-/Sync-Kern wurde mit lokalem synthetischem Git-Repository geprüft. Die Tk-Oberfläche wurde unter Linux in einer eigenen Xvfb-Anzeige mit gemockten Windows-Systemfunktionen getestet (`windows/test_ui.py`): kommende/Archiv-Ansicht, Standortauswahl, explizite Projektwahl, Startschutz und QR-Adresse.
 
-JP hat für v0.2.1 den nativen Windows-Start, den QR-Code und die Synchronisation aus GitHub zurückgemeldet. Bei einer tatsächlich aktiven Folie greift der beabsichtigte Live-Schutz. Ein eigenes tatsächliches Windows-Testsystem für v0.2.3 war nicht verfügbar. Der zusätzliche Versuch mit einer ausschließlich temporär entpackten Wine-Kompatibilitätsumgebung scheiterte beim Initialisieren der Windows-System-DLLs. Die echte Ausführung unter Windows, insbesondere die aktualisierte ACL-Prüfung, GitHub-SSH-Abruf, native FreeShow-Erkennung und der FreeShow-API-Import nach einem manuellen Clear, müssen daher mit v0.2.3 auf dem Windows-Testgerät bestätigt werden. Der Build ist unsigniert und enthält keine privaten Daten oder GitHub-Berechtigungen.
+JP hat für v0.2.1 den nativen Windows-Start, den QR-Code und die Synchronisation aus GitHub zurückgemeldet. Bei einer tatsächlich aktiven Folie greift der beabsichtigte Live-Schutz. Ein eigenes tatsächliches Windows-Testsystem für v0.2.4 war nicht verfügbar. Der zusätzliche Versuch mit einer ausschließlich temporär entpackten Wine-Kompatibilitätsumgebung scheiterte beim Initialisieren der Windows-System-DLLs. Die echte Ausführung unter Windows, insbesondere die aktualisierte ACL-Prüfung, GitHub-SSH-Abruf, native FreeShow-Erkennung und der FreeShow-API-Import nach einem manuellen Clear, müssen daher mit v0.2.4 auf dem Windows-Testgerät bestätigt werden. Der Build ist unsigniert und enthält keine privaten Daten oder GitHub-Berechtigungen.
 
-## Kurze native Windows-Abnahme für v0.2.3
+## Kurze native Windows-Abnahme für v0.2.4
 
 - ZIP vollständig entpacken, EXE starten, vorhandener Beta-Repositoryname und Leseschlüssel bleiben erhalten. Bei erstmaliger Einrichtung eigenen Leseschlüssel registrieren. Die App muss die Standorte ohne zusätzliche Git-Befehle laden.
 - Einen freigegebenen Gottesdienst synchronisieren, Standortwahl und kommende/Archiv-Ansicht prüfen. Offline-Modus einschalten; der gespeicherte Termin bleibt verfügbar.

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only Git/cache to authenticated local FreeShow, research prototype."""
 import argparse
+import re
 import json
 import os
 import shlex
@@ -14,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.export_history import atomic_write, canonical, digest, event_metadata
+from backend.export_history import atomic_write, canonical, digest, event_metadata, generated_name, show_kind
 from backend.github_beta import git_environment
 
 
@@ -163,12 +164,16 @@ class FreeShow:
                 time.sleep(1)
 
 
+def generated_id(project_id, original_id):
+    return 'syncshow_' + digest(canonical([project_id, original_id]))[:20]
+
+
 def project_items(payload, environment):
     project=payload['project']
     project_id=project['id']
     # Legacy files use a source-specific ID too, so no Beta/production collision is possible.
     project_id='sync_'+digest(canonical([environment,project_id]))[:24]
-    generated={old:'syncshow_'+digest(canonical([project_id,old]))[:20] for old in payload.get('shows',{})}
+    generated={old:generated_id(project_id, old) for old in payload.get('shows',{})}
     items=[]
     for index,original in enumerate(project['shows']):
         item=dict(original)
@@ -179,7 +184,12 @@ def project_items(payload, environment):
         else:
             item['id']=generated.get(item.get('id'),item.get('id'))
         items.append(item)
-    return project_id,items,{generated[old]:show for old,show in payload.get('shows',{}).items()}
+    shows = {}
+    for original, show in payload.get('shows', {}).items():
+        sid = generated[original]
+        name = generated_name(show_kind(show), project['name'], sid)
+        shows[sid] = {**show, 'name': name}
+    return project_id, items, shows
 
 
 def show_matches(actual, intended):
@@ -234,9 +244,11 @@ def sync_project(api, payload, environment, select=False):
     if payload.get('files'):
         raise ValueError('Medien-ZIP benötigt den nativen Importpfad; API-Prototyp bricht sicher ab.')
     project_id,items,generated=project_items(payload,environment)
-    projects=api.call('get_projects') or {}
-    existing=projects.get(project_id)
-    show_index=api.call('get_shows') or {}
+    projects=api.call('get_projects')
+    show_index=api.call('get_shows')
+    if not isinstance(show_index, dict) or not isinstance(projects, dict):
+        raise ValueError('FreeShow-Index noch nicht bereit. Bitte erneut öffnen.')
+    existing = projects.get(project_id)
     missing=sorted({item['id'] for item in items if item.get('type') not in ('section','show_placeholder') and item['id'] not in generated and item['id'] not in show_index})
     if missing:
         raise ValueError('Fehlende vorhandene Shows: '+', '.join(missing))
@@ -245,18 +257,44 @@ def sync_project(api, payload, environment, select=False):
         return len(actual)==len(items) and all(all(a.get(key)==value for key,value in b.items()) for a,b in zip(actual,items))
     if existing is not None and not matches(existing):
         raise ValueError('Vorhandenes Projekt hat abweichende oder unvollständige Reihenfolge. Es bleibt erhalten.')
-    for show_id,show in generated.items():
+    original_names = {generated_id(project_id, old): original['name']
+                      for old, original in payload.get('shows', {}).items()}
+    pending = {}
+    # Preflight the complete import before writing anything. FreeShow uses names as filenames.
+    def file_key(name):
+        return re.sub(r'[<>:"/\\|?*\x00-\x1f]', '', name).strip(' .').casefold()
+
+    owners = {}
+    for sid, entry in show_index.items():
+        if isinstance(entry, dict) and isinstance(entry.get('name'), str):
+            owners.setdefault(file_key(entry['name']), set()).add(sid)
+    for show_id, show in generated.items():
+        owners_for_name = owners.setdefault(file_key(show['name']), set())
+        if owners_for_name - {show_id}:
+            raise ValueError('Der erzeugte Dateiname ist bereits belegt. Keine Überschreibung.')
+        owners_for_name.add(show_id)
         if show_id in show_index:
-            actual=api.call('get_show',id=show_id)
-            if not show_matches(actual,show):
+            actual = api.call('get_show', id=show_id)
+            if actual is not None and not show_matches(actual, show):
                 raise ValueError('Vorhandene erzeugte Show weicht ab; keine Überschreibung')
-    if existing is None or select or any(show_id not in show_index for show_id in generated):
+            if actual is not None and actual.get('name') == show['name']:
+                continue
+            # Only migrate a referenced, unmodified legacy show from the verified
+            # export. FreeShow's set_show updates the cache but leaves the old
+            # index name in memory until restart. Never delete its old file.
+            if (existing is None or not isinstance(show_index[show_id], dict)
+                    or (actual is not None and actual.get('name') != original_names[show_id])
+                    or show_index[show_id].get('name') != original_names[show_id]):
+                raise ValueError('Fremde oder geänderte Show-ID. Keine Überschreibung.')
+            if actual is not None:
+                show = {**actual, 'name': show['name']}
+        pending[show_id] = show
+    if existing is None or select or pending:
         require_clear_outputs(api)
-    for show_id,show in generated.items():
-        if show_id in show_index:continue
+    for show_id, show in pending.items():
         require_clear_outputs(api)
-        api.call('set_show',id=show_id,value=json.dumps(show,ensure_ascii=False))
-        api.wait('get_show',lambda data:show_matches(data,show),id=show_id)
+        api.call('set_show', id=show_id, value=json.dumps(show, ensure_ascii=False))
+        api.wait('get_show', lambda data: show_matches(data, show) and data.get('name') == show['name'], id=show_id)
     if existing is None:
         require_clear_outputs(api)
         api.call('create_project',id=project_id,name=payload['project']['name'])

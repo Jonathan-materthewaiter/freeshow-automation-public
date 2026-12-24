@@ -681,6 +681,7 @@
             const customShows = templates[currentTemplateId]?.shows || [];
             if ((!isCustom() || customShows.some(item => item.type === 'title')) && getRadio('titleMode') === 'auto' && churchYearData?.title_date !== date) throw new Error('Bitte das Kirchenjahresdatum laden oder die Titelfolie manuell eingeben.');
             const payload = {
+                service_event_id: document.getElementById('plannedService').value,
                 date,
                 template: (templates[currentTemplateId] && templates[currentTemplateId].name) || 'Gottesdienst',
                 title: {

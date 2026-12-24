@@ -17,6 +17,20 @@ def digest(value):
     return hashlib.sha256(value).hexdigest()
 
 
+def generated_name(kind, context, identifier):
+    """Keep the collision discriminator outside the user-controlled, truncated part."""
+    # Keep the trailing revision even for long place names.
+    body, separator, revision = context.rpartition(' · v')
+    version = ' v' + revision[:8] if separator and revision.isdecimal() else ''
+    safe = re.sub(r'[^A-Za-z0-9 _-]+', '-', (body if version else context).replace(':', '-'))
+    safe = ' '.join(safe.split()).strip(' -')[:64].rstrip()
+    return f"{kind} {safe}{version}".rstrip() + " - " + digest(identifier.encode())[:20]
+
+
+def show_kind(show):
+    return 'Abkündigungen' if show.get('name', '').startswith('Abkündigungen ') else 'Titelfolie'
+
+
 def atomic_write(path, content):
     fd, temporary = tempfile.mkstemp(prefix='.export-', dir=path.parent)
     try:
@@ -71,6 +85,8 @@ def publish(root, environment, event, project, approved=False):
         # A revision is an independent FreeShow project. Never overwrite an earlier project.
         payload['project']['id'] = 'fs_' + digest(canonical([environment, event['id'], revision]))[:24]
         payload['project']['name'] = f"{event['date']} {event['time']} {event['location']} · v{revision}"
+        for original, show in payload.get('shows', {}).items():
+            show['name'] = generated_name(show_kind(show), payload['project']['name'], payload['project']['id'] + '/' + original)
         for index, item in enumerate(payload['project']['shows']):
             item['index'] = index
             if item.get('type') == 'section':

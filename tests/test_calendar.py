@@ -213,7 +213,7 @@ class CalendarTests(unittest.TestCase):
         labels = [project['shows'].get(item.get('id'), {}).get('name', item.get('name', item.get('id'))) for item in ordered]
         self.assertEqual(sum(f'lied-{number}' in labels for number in range(1, 6)), 5)
         self.assertLess(labels.index('Evangelium'), labels.index('Glaubensbekenntnis'))
-        self.assertLess(labels.index('Abkündigungen 2026-12-24 17:30'), labels.index('lied-5'))
+        self.assertLess(next(i for i, label in enumerate(labels) if label.startswith('Abkündigungen 2026-12-24 - ')), labels.index('lied-5'))
         self.assertEqual([item['index'] for item in ordered], list(range(len(ordered))))
         film = templates['filmgottesdienst']['shows']
         for excluded in ([], ['Epistel'], ['Evangelium'], ['Epistel', 'Evangelium']):
@@ -228,9 +228,9 @@ class CalendarTests(unittest.TestCase):
             project = self.export(shows)
             ordered = project['project']['shows']
             labels = [project['shows'].get(item.get('id'), {}).get('name', item.get('name', item.get('id'))) for item in ordered]
-            self.assertEqual(labels[0], 'Testtitel')
+            self.assertRegex(labels[0], r'^Titelfolie 2026-12-24 - [a-f0-9]{20}$')
             self.assertEqual(labels[-2:], ['Vaterunser', 'vaterunser-show'])
-            self.assertEqual(labels[labels.index('lied-3') + 1], 'Abkündigungen 2026-12-24 17:30')
+            self.assertRegex(labels[labels.index('lied-3') + 1], r'^Abkündigungen 2026-12-24 - [a-f0-9]{20}$')
             self.assertEqual(labels[labels.index('lied-3') + 2], 'lied-4')
             self.assertEqual('Epistel' in labels, 'Epistel' not in excluded)
             self.assertEqual('evangelium-show' in labels, 'Evangelium' not in excluded)

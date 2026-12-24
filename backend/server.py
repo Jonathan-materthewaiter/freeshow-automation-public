@@ -15,6 +15,7 @@ from backend.pdf_calendar import MAX_PDF_BYTES
 from backend.service_calendar import CalendarError, CalendarStore, next_events
 from backend.announcement_layout import paginate_lines
 from backend import beta_publisher
+from backend.export_history import generated_name
 from backend.service_builder import BuilderError, catalog, compile_blocks, resolve_blocks, standard_sections, validate_generation
 
 load_dotenv()
@@ -262,7 +263,7 @@ def build_title_show(title: str, subtitle: str):
     slide_id = gen_id()
     layout_id = gen_id()
     return show_id, {
-        "name": title,
+        "name": generated_name("Titelfolie", "", show_id),
         "private": False,
         "category": "964a17bfb50",
         "settings": {"activeLayout": layout_id, "template": None},
@@ -313,7 +314,7 @@ def build_announcements_show(terms: list, header: str, service_date: str, servic
         }
         layout_slides.append({"id": slide_id})
     return show_id, {
-        "name": f"Abkündigungen {service_date} {service_time}",
+        "name": generated_name("Abkündigungen", f"{service_date} {service_time}", show_id),
         "private": False, "category": "964a17bfb50",
         "settings": {"activeLayout": layout_id, "template": None},
         "timestamps": {"created": int(time.time()*1000), "modified": int(time.time()*1000), "used": None},
@@ -541,16 +542,31 @@ def save_service():
     title_id = None
     abk_id = None
 
+    # The first announced event belongs to a different service.
+    context = date_str
+    service_time = ''
+    if data.get('service_event_id') and not data.get('publish_event_id'):
+        try:
+            calendar = calendar_store.read()['confirmed']
+            events = calendar['events'] if calendar else []
+            event = next((e for e in events if e['id'] == data['service_event_id'] and e['date'] == date_str), None)
+            if event:
+                service_time = event['time']
+                context = f"{date_str} {service_time} {event['location']}"
+        except (CalendarError, OSError):
+            pass  # Manual exports still have a date and a unique generated ID.
+
     if (not custom or any(item.get('type') == 'title' for item in planned_shows)) and title_info.get('mode') != 'none' and title_info.get('title'):
         sid, sobj = build_title_show(title_info['title'], title_info.get('subtitle', ''))
+        sobj['name'] = generated_name('Titelfolie', context, sid)
         extra_shows[sid] = sobj
         title_id = sid
 
     if (not custom or any(item.get('type') == 'announcements' for item in planned_shows)) and announcements.get('mode') != 'none' and announcements.get('terms'):
         terms = announcements['terms']
         header = "Nächster Gottesdienst" if len(terms) == 1 else "Nächste Gottesdienste"
-        first_time = terms[0].get('time', '10:00')
-        sid, sobj = build_announcements_show(terms, header, date_str, first_time)
+        sid, sobj = build_announcements_show(terms, header, date_str, service_time)
+        sobj['name'] = generated_name('Abkündigungen', context, sid)
         extra_shows[sid] = sobj
         abk_id = sid
 

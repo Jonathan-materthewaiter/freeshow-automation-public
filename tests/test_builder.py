@@ -50,8 +50,15 @@ class BuilderTests(unittest.TestCase):
         return project
 
     def labels(self, project):
-        return [project['shows'].get(item.get('id'), {}).get('name', item.get('name', item.get('id')))
-                for item in project['project']['shows']]
+        labels = []
+        for item in project['project']['shows']:
+            show = project['shows'].get(item.get('id'))
+            if show:
+                self.assertRegex(show['name'], r'^(Titelfolie|Abkündigungen) 2026-12-24 - [a-f0-9]{20}$')
+                labels.append(show['name'].split(' ')[0] + ' (Show)')
+            else:
+                labels.append(item.get('name', item.get('id')))
+        return labels
 
     def test_auth_and_default_structure(self):
         unauthenticated = server.app.test_client()
@@ -76,7 +83,7 @@ class BuilderTests(unittest.TestCase):
         second = self.compile(reordered)
         self.assertEqual({row['builder_slot'] for row in first}, {row['builder_slot'] for row in second})
         project = self.export(reordered,selections)
-        self.assertEqual(self.labels(project),['Lied','song-b','Epistel / Lesung','reading-b','Titelfolie','Testtitel','Intro','slide-b','Lied','song-a','Epistel / Lesung','reading-a','Freier Abschnitt','slide-a','slide-a','Abkündigungen','Abkündigungen 2026-12-24 10:00'])
+        self.assertEqual(self.labels(project),['Lied','song-b','Epistel / Lesung','reading-b','Titelfolie','Titelfolie (Show)','Intro','slide-b','Lied','song-a','Epistel / Lesung','reading-a','Freier Abschnitt','slide-a','slide-a','Abkündigungen','Abkündigungen (Show)'])
         self.assertEqual(len(project['shows']),2)
         self.assertEqual(project['project']['shows'][4], {'type':'section','name':'Titelfolie','color':'#FF4136','notes':'','index':4})
 
@@ -91,7 +98,7 @@ class BuilderTests(unittest.TestCase):
                 self.assertIn('song-a',self.labels(project))
                 self.assertEqual(self.labels(project).count('Titelfolie'), int(title in blocks))
                 if title in blocks:
-                    self.assertEqual(self.labels(project)[:2], ['Titelfolie','Testtitel'])
+                    self.assertEqual(self.labels(project)[:2], ['Titelfolie','Titelfolie (Show)'])
         from scripts.freeshow_sync import project_items
         for mode in ('auto', 'manual'):
             exported = self.export([song,abk,block('lord_prayer','lp')], {'s_1':'song-a'}, announcements=mode)
@@ -105,12 +112,12 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(self.labels(manual),['slide-a','Lied','song-a','slide-b'])
         self.assertEqual(manual['shows'],{})
         repeated=self.export([title,song,block('title','t2'),abk,block('announcements','a2')],{'s_1':'song-a'})
-        self.assertEqual(self.labels(repeated).count('Testtitel'),2)
+        self.assertEqual(self.labels(repeated).count('Titelfolie (Show)'),2)
         self.assertEqual(self.labels(repeated).count('Titelfolie'),2)
         for index, value in enumerate(self.labels(repeated)):
-            if value == 'Testtitel':
+            if value == 'Titelfolie (Show)':
                 self.assertEqual(self.labels(repeated)[index-1], 'Titelfolie')
-        self.assertEqual(self.labels(repeated).count('Abkündigungen 2026-12-24 10:00'),2)
+        self.assertEqual(self.labels(repeated).count('Abkündigungen (Show)'),2)
 
     def test_validation(self):
         for blocks in ([],[block('unknown','x')],[block('song','x'),block('song','x')], [block('song','../bad')],

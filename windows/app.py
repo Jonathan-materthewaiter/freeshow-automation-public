@@ -1,4 +1,4 @@
-"""Portable Windows · 0.2.3 Sync UI. No synthetic source is bundled or offered."""
+"""Portable Windows · 0.2.4 Sync UI. No synthetic source is bundled or offered."""
 
 import json
 import os
@@ -41,7 +41,7 @@ def load_settings():
 class SyncWindow:
     def __init__(self, root):
         self.root = root
-        root.title("FreeShow Sync · Windows · 0.2.3")
+        root.title("FreeShow Sync · Windows · 0.2.4")
         width = min(1100, max(620, root.winfo_screenwidth() - 70))
         height = min(800, max(480, root.winfo_screenheight() - 90))
         root.geometry(f"{width}x{height}")
